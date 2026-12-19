@@ -244,6 +244,7 @@ html.dark .dh-topbar {
   top: 56px;
   height: calc(100vh - 56px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px 12px 36px;
   border-right: 1px solid var(--vp-c-border);
   background: var(--vp-c-bg-alt);
@@ -607,6 +608,7 @@ html.dark .dh-book-card:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.40); }
   top: 56px;
   height: calc(100vh - 56px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 26px 16px 32px 12px;
   border-left: 1px solid var(--vp-c-divider);
 }
