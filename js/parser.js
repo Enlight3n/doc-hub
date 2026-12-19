@@ -1,0 +1,526 @@
+/* Doc Hub · js/parser.js
+ * VitePress config.mts 零构建解析器、子书自动扫描器、YAML Frontmatter 解析与保留 Vue 组件绑定的 Markdown 编译器
+ */
+(function (root) {
+  'use strict';
+
+  function normalizePath(p) {
+    return String(p || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  }
+
+  /* 扫描汇总仓或工程文档目录（支持可选 rootSubpath，例如 docs 或 Docs~），两级发现：
+   * 1) 所有含 .vitepress/config.* 的独立 VitePress 子书
+   * 2) 该目录下尚未被 VitePress 子书覆盖、且直接/间接含 .md 的子文件夹（每文件夹一本书） */
+  function discoverSubBooksInTree(tree, owner, repo, branch, rootSubpath) {
+    var discovered = [];
+    var coveredPrefixes = [];
+    var normRoot = normalizePath(rootSubpath);
+    var rootPrefix = normRoot ? (normRoot + '/') : '';
+    var defaultGroup = normRoot ? (repo + '/' + normRoot) : repo;
+    var ignoreDirs = { '.vitepress': 1, 'node_modules': 1, '_archive': 1, '_shared': 1, 'assets': 1, 'images': 1, 'public': 1, '.git': 1 };
+    var accentCycle = ['cobalt', 'emerald', 'amber', 'violet'];
+
+    function pickAccent(name, idx) {
+      if (/GPU|渲染|Shader|Render/i.test(name)) return 'cobalt';
+      if (/ECS|线程|Core|架构|Arch/i.test(name)) return 'emerald';
+      if (/专题|Archive|Notes/i.test(name)) return 'amber';
+      return accentCycle[idx % accentCycle.length];
+    }
+
+    var configFiles = tree.filter(function (n) {
+      if (n.type !== 'blob') return false;
+      if (rootPrefix && n.path.indexOf(rootPrefix) !== 0) return false;
+      return /(?:^|\/)\.vitepress\/config\.(?:mts|ts|mjs|js)$/.test(n.path);
+    });
+
+    configFiles.forEach(function (cf, idx) {
+      var prefix = cf.path.replace(/\/?\.vitepress\/config\.(?:mts|ts|mjs|js)$/, '');
+      var displayName = prefix ? prefix.split('/').pop() : repo;
+      coveredPrefixes.push(prefix ? (prefix + '/') : '');
+      discovered.push({
+        id: 'src_' + repo + '_' + (prefix || 'root').replace(/[^\w\-]/g, '_') + '_' + Date.now().toString(36) + idx,
+        name: displayName,
+        group: defaultGroup,
+        owner: owner,
+        repo: repo,
+        branch: branch || 'main',
+        subpath: prefix,
+        accent: pickAccent(displayName, idx)
+      });
+    });
+
+    // 二级扫描：rootSubpath 下的直接子文件夹（即使没有 .vitepress/config.mts，也作为独立子书）
+    var subFolderSet = {};
+    var hasRootMd = false;
+    tree.forEach(function (n) {
+      if (n.type !== 'blob' || !/\.md$/i.test(n.path)) return;
+      if (rootPrefix && n.path.indexOf(rootPrefix) !== 0) return;
+      var alreadyCovered = coveredPrefixes.some(function (cp) {
+        return cp === '' || n.path.indexOf(cp) === 0;
+      });
+      if (alreadyCovered) return;
+      var rel = rootPrefix ? n.path.slice(rootPrefix.length) : n.path;
+      var parts = rel.split('/');
+      if (parts.length === 1) {
+        hasRootMd = true;
+        return;
+      }
+      var topDir = parts[0];
+      if (!topDir || ignoreDirs[topDir] || topDir.charAt(0) === '.') return;
+      subFolderSet[topDir] = true;
+    });
+
+    var subDirs = Object.keys(subFolderSet).sort();
+    subDirs.forEach(function (dirName, idx) {
+      var fullSub = normRoot ? (normRoot + '/' + dirName) : dirName;
+      discovered.push({
+        id: 'src_' + repo + '_' + fullSub.replace(/[^\w\-]/g, '_') + '_' + Date.now().toString(36) + '_f' + idx,
+        name: dirName,
+        group: defaultGroup,
+        owner: owner,
+        repo: repo,
+        branch: branch || 'main',
+        subpath: fullSub,
+        accent: pickAccent(dirName, configFiles.length + idx)
+      });
+    });
+
+    // 如果没有子书但根目录本身有 md 文件，则按整目录挂载
+    if (!discovered.length && hasRootMd) {
+      discovered.push({
+        id: 'src_' + repo + '_' + (normRoot || 'root').replace(/[^\w\-]/g, '_') + '_' + Date.now().toString(36),
+        name: normRoot ? normRoot.split('/').pop() : repo,
+        group: normRoot ? repo : '其他仓库',
+        owner: owner,
+        repo: repo,
+        branch: branch || 'main',
+        subpath: normRoot,
+        accent: pickAccent(normRoot || repo, 0)
+      });
+    }
+
+    return discovered;
+  }
+
+  /* 从 VitePress config.mts 源码中安全提取 title 与 sidebar 章节树（支持 const docsSidebar 变量引用） */
+  function parseVitePressConfig(configText, markdownPathsInBook) {
+    var titleMatch = configText.match(/title\s*:\s*['"`]([^'"`]+)['"`]/);
+    var bookTitle = titleMatch ? titleMatch[1] : '';
+
+    var groups = [];
+    try {
+      var arrayVarMap = {};
+      var varRegex = /const\s+([A-Za-z0-9_$]+)\s*=\s*(\[\s*\{[\s\S]*?\n\])/g;
+      var vm;
+      while ((vm = varRegex.exec(configText)) !== null) {
+        var parsedArr = evalObjectLiteralSafe(vm[2]);
+        if (Array.isArray(parsedArr)) {
+          arrayVarMap[vm[1]] = parsedArr;
+        }
+      }
+
+      if (Object.keys(arrayVarMap).length > 0) {
+        var firstKey = Object.keys(arrayVarMap)[0];
+        groups = normalizeSidebarGroups(arrayVarMap[firstKey]);
+      } else {
+        var sbMatch = configText.match(/sidebar\s*:\s*(\[[\s\S]*?\n\s*\])/);
+        if (sbMatch) {
+          var directArr = evalObjectLiteralSafe(sbMatch[1]);
+          if (Array.isArray(directArr)) groups = normalizeSidebarGroups(directArr);
+        } else {
+          var objSbMatch = configText.match(/sidebar\s*:\s*\{([\s\S]*?)\n\s*\}/);
+          if (objSbMatch) {
+            var merged = [];
+            var subArrRegex = /:\s*(\[[\s\S]*?\])/g;
+            var sm;
+            while ((sm = subArrRegex.exec(objSbMatch[1])) !== null) {
+              var sub = evalObjectLiteralSafe(sm[1]);
+              if (Array.isArray(sub)) merged = merged.concat(normalizeSidebarGroups(sub));
+            }
+            groups = dedupSidebarGroups(merged);
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (!groups || groups.length === 0) {
+      groups = buildFallbackSidebarFromFiles(markdownPathsInBook);
+    }
+
+    return { title: bookTitle, sidebar: groups };
+  }
+
+  function evalObjectLiteralSafe(literalStr) {
+    if (/\b(?:window|document|fetch|XMLHttpRequest|localStorage|Function|eval)\b/.test(literalStr)) {
+      return null;
+    }
+    try {
+      return (new Function('return (' + literalStr + ')'))();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function normalizeSidebarGroups(rawArr) {
+    var out = [];
+    (rawArr || []).forEach(function (g) {
+      if (!g) return;
+      if (Array.isArray(g.items)) {
+        var items = [];
+        var subGroups = [];
+        g.items.forEach(function (it) {
+          if (it && it.link) {
+            items.push({ text: it.text || it.link, link: normalizeRouteLink(it.link) });
+          } else if (it && Array.isArray(it.items)) {
+            var subItems = [];
+            it.items.forEach(function (sub) {
+              if (sub && sub.link) {
+                subItems.push({ text: sub.text || sub.link, link: normalizeRouteLink(sub.link) });
+              }
+            });
+            if (subItems.length) {
+              subGroups.push({ text: it.text || '子分组', items: subItems });
+            }
+          }
+        });
+        if (items.length || subGroups.length) {
+          out.push({ text: g.text || '章节目录', items: items, subGroups: subGroups });
+        }
+      } else if (g.link) {
+        if (!out.length) out.push({ text: '目录', items: [], subGroups: [] });
+        out[0].items.push({ text: g.text || g.link, link: normalizeRouteLink(g.link) });
+      }
+    });
+    return out;
+  }
+
+  function dedupSidebarGroups(groups) {
+    var seen = {};
+    return groups.filter(function (g) {
+      var sig = g.text + ':' + (g.items[0] ? g.items[0].link : '');
+      if (seen[sig]) return false;
+      seen[sig] = true;
+      return true;
+    });
+  }
+
+  function normalizeRouteLink(link) {
+    var s = String(link || '').trim();
+    if (!s || s === '/') return '/index';
+    s = s.replace(/\.md$/i, '').replace(/\/$/, '/index');
+    if (s.charAt(0) !== '/') s = '/' + s;
+    return s;
+  }
+
+  function buildFallbackSidebarFromFiles(mdPaths) {
+    var byGroup = {};
+    (mdPaths || []).sort().forEach(function (relPath) {
+      if (/^README\.md$/i.test(relPath) && mdPaths.indexOf('index.md') !== -1) return;
+      var noExt = relPath.replace(/\.md$/i, '');
+      var parts = noExt.split('/');
+      var groupName = parts.length > 1 ? parts[0] : '概览';
+      var subName = parts.length > 2 ? parts[1] : '';
+      if (!byGroup[groupName]) byGroup[groupName] = { items: [], subMap: {} };
+      var fileBase = parts[parts.length - 1];
+      var label = fileBase === 'index'
+        ? (parts.length > 1 ? parts[parts.length - 2] + ' 首页' : '首页导览')
+        : fileBase;
+      var entry = { text: label, link: '/' + noExt };
+      if (subName) {
+        if (!byGroup[groupName].subMap[subName]) byGroup[groupName].subMap[subName] = [];
+        byGroup[groupName].subMap[subName].push(entry);
+      } else {
+        byGroup[groupName].items.push(entry);
+      }
+    });
+    return Object.keys(byGroup).map(function (k) {
+      var g = byGroup[k];
+      var subGroups = Object.keys(g.subMap).map(function (sk) {
+        return { text: sk, items: g.subMap[sk] };
+      });
+      return { text: k, items: g.items, subGroups: subGroups };
+    });
+  }
+
+  /* 解析 YAML Frontmatter（专门支持 VitePress layout: home 的 hero 与 features 卡片） */
+  function extractFrontmatter(rawMd) {
+    var text = String(rawMd || '').replace(/\r\n/g, '\n');
+    if (!text.startsWith('---\n')) {
+      return { frontmatter: {}, body: text };
+    }
+    var endIdx = text.indexOf('\n---\n', 4);
+    if (endIdx === -1) return { frontmatter: {}, body: text };
+
+    var yamlStr = text.slice(4, endIdx);
+    var body = text.slice(endIdx + 5);
+    var fm = parseSimpleHomeYaml(yamlStr);
+    return { frontmatter: fm, body: body };
+  }
+
+  function parseSimpleHomeYaml(yaml) {
+    var fm = { actions: [], features: [] };
+    if (/layout\s*:\s*home/.test(yaml)) fm.layout = 'home';
+    var grab = function (key) {
+      var m = yaml.match(new RegExp('^\\s*' + key + '\\s*:\\s*["\']?([^"\'\\n]+)["\']?', 'm'));
+      return m ? m[1].trim() : '';
+    };
+    fm.heroName = grab('name');
+    fm.heroText = grab('text');
+    fm.heroTagline = grab('tagline');
+
+    var sections = yaml.split(/\n(?=features:|actions:|\s{2}actions:)/);
+    sections.forEach(function (sec) {
+      if (/^\s*actions:/.test(sec)) {
+        var items = sec.split(/\n\s*-\s+/);
+        items.slice(1).forEach(function (blk) {
+          var t = (blk.match(/text\s*:\s*["']?([^"'\n]+)["']?/) || [])[1];
+          var l = (blk.match(/link\s*:\s*["']?([^"'\n]+)["']?/) || [])[1];
+          var th = (blk.match(/theme\s*:\s*["']?([^"'\n]+)["']?/) || [])[1] || 'alt';
+          if (t && l) fm.actions.push({ text: t.trim(), link: normalizeRouteLink(l.trim()), theme: th.trim() });
+        });
+      } else if (/^features:/.test(sec)) {
+        var fItems = sec.split(/\n\s*-\s+/);
+        fItems.slice(1).forEach(function (blk) {
+          var ic = (blk.match(/icon\s*:\s*["']?([^"'\n]+)["']?/) || [])[1] || '📘';
+          var ti = (blk.match(/title\s*:\s*["']?([^"'\n]+)["']?/) || [])[1] || '';
+          var de = (blk.match(/details\s*:\s*["']?([^"'\n]+)["']?/) || [])[1] || '';
+          if (ti) fm.features.push({ icon: ic.trim(), title: ti.trim(), details: de.trim() });
+        });
+      }
+    });
+    return fm;
+  }
+
+  function slugifyHeading(raw) {
+    return String(raw || '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/[`*~]/g, '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^\w\u4e00-\u9fa5\-]/g, '');
+  }
+
+  /* 核心三阶段编译器：
+   * 1. 隔离围栏代码块 ➔ 隔离 PascalCase Vue 组件标签（完整保留 :rows="[...]" 多行绑定与大小写）
+   * 2. 处理 ::: info/tip/warning 容器并交由 markdown-it 渲染，给所有 <code>/<pre> 注入 v-pre 防泛型 <T> 报错
+   * 3. 原样回填 Vue 组件标签并提取 h2/h3 右侧单行目录
+   */
+  /* 引号感知的 PascalCase Vue 标签提取器：忽略属性值引号内部的 /> 或 >，防止动态 :rows/:lines 中含 <br/> 或泛型时提前截断 */
+  function extractPascalVueTags(input, vueTags) {
+    var out = '';
+    var i = 0;
+    var n = input.length;
+    while (i < n) {
+      if (input.charCodeAt(i) === 60 && i + 1 < n) {
+        var c1 = input.charCodeAt(i + 1);
+        if (c1 >= 65 && c1 <= 90) {
+          var nameMatch = input.slice(i + 1).match(/^([A-Z][A-Za-z0-9]*)\b/);
+          if (nameMatch) {
+            var tagName = nameMatch[1];
+            var j = i + 1 + tagName.length;
+            var quote = '';
+            var selfClosed = false;
+            var openEnd = -1;
+            while (j < n) {
+              var ch = input.charAt(j);
+              if (quote) {
+                if (ch === '\\') { j += 2; continue; }
+                if (ch === quote) quote = '';
+                j++;
+                continue;
+              }
+              if (ch === '"' || ch === "'") {
+                quote = ch;
+                j++;
+                continue;
+              }
+              if (ch === '/' && input.charAt(j + 1) === '>') {
+                selfClosed = true;
+                openEnd = j + 2;
+                break;
+              }
+              if (ch === '>') {
+                openEnd = j + 1;
+                break;
+              }
+              j++;
+            }
+            if (openEnd !== -1) {
+              var endPos = openEnd;
+              if (!selfClosed) {
+                var closeNeedle = '</' + tagName + '>';
+                var closeIdx = input.indexOf(closeNeedle, openEnd);
+                if (closeIdx !== -1) {
+                  endPos = closeIdx + closeNeedle.length;
+                }
+              }
+              var fullTag = input.slice(i, endPos);
+              var id = vueTags.length;
+              vueTags.push(fullTag);
+              var isInline = tagName === 'RefTip';
+              out += isInline ? ('@@DH_VUE_INLINE_' + id + '@@') : ('\n\n@@DH_VUE_BLOCK_' + id + '@@\n\n');
+              i = endPos;
+              continue;
+            }
+          }
+        }
+      }
+      out += input.charAt(i);
+      i++;
+    }
+    return out;
+  }
+
+  /* 离线/CDN 降级用极简 Markdown 渲染器 */
+  function fallbackRenderMarkdown(src) {
+    var lines = String(src || '').split('\n');
+    var out = [];
+    var inList = '';
+    function closeList() {
+      if (inList) { out.push('</' + inList + '>'); inList = ''; }
+    }
+    function inlineFmt(s) {
+      return s
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+    }
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      var trimmed = ln.trim();
+      if (!trimmed) { closeList(); continue; }
+      if (/^<\/?div\b/.test(trimmed) || /^@@DH_/.test(trimmed)) {
+        closeList();
+        out.push(ln);
+        continue;
+      }
+      var hm = trimmed.match(/^(#{1,3})\s+(.*)$/);
+      if (hm) {
+        closeList();
+        var lv = hm[1].length;
+        out.push('<h' + lv + '>' + inlineFmt(hm[2]) + '</h' + lv + '>');
+        continue;
+      }
+      if (trimmed.indexOf('> ') === 0) {
+        closeList();
+        out.push('<blockquote><p>' + inlineFmt(trimmed.slice(2)) + '</p></blockquote>');
+        continue;
+      }
+      var olm = trimmed.match(/^\d+\.\s+(.*)$/);
+      if (olm) {
+        if (inList !== 'ol') { closeList(); out.push('<ol>'); inList = 'ol'; }
+        out.push('<li>' + inlineFmt(olm[1]) + '</li>');
+        continue;
+      }
+      var ulm = trimmed.match(/^[-*]\s+(.*)$/);
+      if (ulm) {
+        if (inList !== 'ul') { closeList(); out.push('<ul>'); inList = 'ul'; }
+        out.push('<li>' + inlineFmt(ulm[1]) + '</li>');
+        continue;
+      }
+      closeList();
+      out.push('<p>' + inlineFmt(trimmed) + '</p>');
+    }
+    closeList();
+    return out.join('\n');
+  }
+
+  function compileVitePressMarkdown(bodyMd) {
+    var fences = [];
+    var step1 = String(bodyMd || '').replace(/```([\w+-]*)\n([\s\S]*?)```/g, function (_, lang, code) {
+      var id = fences.length;
+      fences.push({ lang: lang || 'text', code: code });
+      return '\n\n@@DH_FENCE_' + id + '@@\n\n';
+    });
+
+    var vueTags = [];
+    step1 = extractPascalVueTags(step1, vueTags);
+
+    // VitePress ::: info / tip / warning / danger 容器
+    step1 = step1.replace(/^:::\s*(info|tip|warning|danger)(?:[ \t]+([^\n]*))?\n([\s\S]*?)^:::\s*$/gm, function (_, kind, customTitle, inner) {
+      var defaultTitles = { info: '提示', tip: '技巧', warning: '注意', danger: '警告' };
+      var title = (customTitle || defaultTitles[kind] || kind).trim();
+      return '\n\n<div class="custom-block ' + kind + '"><div class="custom-block-title">' +
+        escapeHtml(title) + '</div>\n\n' + inner + '\n\n</div>\n\n';
+    });
+
+    var html = window.markdownit
+      ? window.markdownit({ html: true, linkify: true, typographer: false }).render(step1)
+      : fallbackRenderMarkdown(step1);
+
+    // 给行内 <code> 加上 v-pre，防止 GpuBuffer<T> 或 {{ }} 被 Vue 模板编译器误解析
+    html = html.replace(/<code>/g, '<code v-pre>');
+
+    // 还原高亮代码块（全部包裹 v-pre + 委托复制按钮）
+    html = html.replace(/<p>@@DH_FENCE_(\d+)@@<\/p>|@@DH_FENCE_(\d+)@@/g, function (_, a, b) {
+      var item = fences[Number(a !== undefined ? a : b)];
+      if (!item) return '';
+      var highlighted = escapeHtml(item.code);
+      if (window.hljs && item.lang && item.lang !== 'text') {
+        try {
+          if (window.hljs.getLanguage(item.lang)) {
+            highlighted = window.hljs.highlight(item.code, { language: item.lang, ignoreIllegals: true }).value;
+          } else if (item.lang === 'hlsl' && window.hljs.getLanguage('cpp')) {
+            highlighted = window.hljs.highlight(item.code, { language: 'cpp', ignoreIllegals: true }).value;
+          }
+        } catch (_) {}
+      }
+      var encodedRaw = encodeURIComponent(item.code);
+      return '<div class="dh-code-block" v-pre>' +
+        '<div class="dh-code-head"><span>' + escapeHtml(item.lang) + '</span>' +
+        '<button type="button" class="dh-copy-btn" data-copy="' + encodedRaw + '">复制</button></div>' +
+        '<pre><code>' + highlighted + '</code></pre></div>';
+    });
+
+    // 提取 h2 / h3 生成锚点与右侧本页目录
+    var outline = [];
+    var usedSlugs = {};
+    html = html.replace(/<(h[23])>([\s\S]*?)<\/\1>/g, function (_, tag, innerHtml) {
+      var plain = innerHtml.replace(/<[^>]+>/g, '').trim();
+      var slug = slugifyHeading(plain) || ('sec-' + outline.length);
+      if (usedSlugs[slug]) {
+        usedSlugs[slug] += 1;
+        slug = slug + '-' + usedSlugs[slug];
+      } else {
+        usedSlugs[slug] = 1;
+      }
+      outline.push({
+        level: tag === 'h2' ? 2 : 3,
+        title: plain,
+        slug: slug
+      });
+      return '<' + tag + ' id="' + slug + '">' + innerHtml + '</' + tag + '>';
+    });
+
+    // 还原块级与行内 Vue 组件标签
+    html = html.replace(/<p>@@DH_VUE_BLOCK_(\d+)@@<\/p>|@@DH_VUE_BLOCK_(\d+)@@/g, function (_, a, b) {
+      return vueTags[Number(a !== undefined ? a : b)] || '';
+    });
+    html = html.replace(/@@DH_VUE_INLINE_(\d+)@@/g, function (_, a) {
+      return vueTags[Number(a)] || '';
+    });
+
+    return {
+      templateHtml: html,
+      outline: outline
+    };
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  root.DocHubParser = {
+    normalizePath: normalizePath,
+    normalizeRouteLink: normalizeRouteLink,
+    discoverSubBooksInTree: discoverSubBooksInTree,
+    parseVitePressConfig: parseVitePressConfig,
+    extractFrontmatter: extractFrontmatter,
+    compileVitePressMarkdown: compileVitePressMarkdown
+  };
+})(window);

@@ -1,0 +1,53 @@
+/* Doc Hub · sw.js — 轻量静态外壳缓存（GitHub API 请求永不拦截，交由 IndexedDB 按 Blob SHA 精确管理） */
+var CACHE_NAME = 'dochub-shell-v2';
+var SHELL_ASSETS = [
+  './',
+  './index.html',
+  './styles/hub.css',
+  './js/github.js',
+  './js/parser.js',
+  './js/demo.js',
+  './js/tts.js',
+  './js/app.js',
+  './manifest.json'
+];
+
+self.addEventListener('install', function (event) {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(function (cache) {
+      return cache.addAll(SHELL_ASSETS);
+    }).then(function () {
+      return self.skipWaiting();
+    })
+  );
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    caches.keys().then(function (keys) {
+      return Promise.all(keys.map(function (k) {
+        if (k !== CACHE_NAME) return caches.delete(k);
+      }));
+    }).then(function () {
+      return self.clients.claim();
+    })
+  );
+});
+
+self.addEventListener('fetch', function (event) {
+  var url = event.request.url;
+  if (event.request.method !== 'GET' || url.indexOf('api.github.com') !== -1) {
+    return;
+  }
+  event.respondWith(
+    fetch(event.request).then(function (res) {
+      if (res && res.status === 200 && url.indexOf(self.location.origin) === 0) {
+        var clone = res.clone();
+        caches.open(CACHE_NAME).then(function (c) { c.put(event.request, clone); });
+      }
+      return res;
+    }).catch(function () {
+      return caches.match(event.request);
+    })
+  );
+});
