@@ -488,6 +488,32 @@
     var vueTags = [];
     step1 = extractPascalVueTags(step1, vueTags);
 
+    // 临时保护行内反引号代码，避免 `$x$` 等代码字面量被误解析为数学公式
+    var inlineCodes = [];
+    step1 = step1.replace(/`[^`\n]+`/g, function (m) {
+      var id = inlineCodes.length;
+      inlineCodes.push(m);
+      return '@@DH_ICODE_' + id + '@@';
+    });
+
+    // 提取块级 $$...$$ 与行内 $...$ LaTeX 公式（交由 KaTeX 渲染，strict:false 兼容中文 \text{}）
+    var mathItems = [];
+    step1 = step1.replace(/\$\$([\s\S]+?)\$\$/g, function (_, expr) {
+      var id = mathItems.length;
+      mathItems.push({ display: true, expr: expr.trim() });
+      return '\n\n@@DH_MATH_BLOCK_' + id + '@@\n\n';
+    });
+    step1 = step1.replace(/(^|[^\\$])\$([^\s$\n](?:[^$\n]*?[^\s$\n])?)\$(?!\$)/g, function (_, lead, expr) {
+      var id = mathItems.length;
+      mathItems.push({ display: false, expr: expr.trim() });
+      return lead + '@@DH_MATH_INLINE_' + id + '@@';
+    });
+
+    // 还原行内反引号代码，交给 markdown-it 正常渲染
+    step1 = step1.replace(/@@DH_ICODE_(\d+)@@/g, function (_, idx) {
+      return inlineCodes[Number(idx)] || '';
+    });
+
     // VitePress ::: info / tip / warning / danger 容器
     step1 = step1.replace(/^:::\s*(info|tip|warning|danger)(?:[ \t]+([^\n]*))?\n([\s\S]*?)^:::\s*$/gm, function (_, kind, customTitle, inner) {
       var defaultTitles = { info: '提示', tip: '技巧', warning: '注意', danger: '警告' };
@@ -542,6 +568,32 @@
         slug: slug
       });
       return '<' + tag + ' id="' + slug + '">' + innerHtml + '</' + tag + '>';
+    });
+
+    // 还原 KaTeX 数学公式（包裹 v-pre 防止渲染产物被 Vue 模板编译器误解析）
+    function renderMathHtml(item) {
+      if (!item) return '';
+      if (window.katex && typeof window.katex.renderToString === 'function') {
+        try {
+          var rendered = window.katex.renderToString(item.expr, {
+            displayMode: !!item.display,
+            throwOnError: false,
+            strict: false
+          });
+          return item.display
+            ? '<div class="dh-math-block" v-pre>' + rendered + '</div>'
+            : '<span class="dh-math-inline" v-pre>' + rendered + '</span>';
+        } catch (_) {}
+      }
+      return item.display
+        ? '<div class="dh-math-block" v-pre><code>' + escapeHtml(item.expr) + '</code></div>'
+        : '<code v-pre>' + escapeHtml(item.expr) + '</code>';
+    }
+    html = html.replace(/<p>@@DH_MATH_BLOCK_(\d+)@@<\/p>|@@DH_MATH_BLOCK_(\d+)@@/g, function (_, a, b) {
+      return renderMathHtml(mathItems[Number(a !== undefined ? a : b)]);
+    });
+    html = html.replace(/@@DH_MATH_INLINE_(\d+)@@/g, function (_, a) {
+      return renderMathHtml(mathItems[Number(a)]);
     });
 
     // 还原块级与行内 Vue 组件标签
