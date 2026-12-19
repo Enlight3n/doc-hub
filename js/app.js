@@ -480,7 +480,7 @@
           ttsBarOpen.value = true;
 
           var audioEntry = activeRepoContext.bookAudioMap ? activeRepoContext.bookAudioMap[currentRoute.value] : null;
-          if (audioEntry && !activeSource.value.isDemo) {
+          if (audioEntry && activeSource.value && !activeSource.value.isDemo) {
             ttsMode.value = 'repo-audio';
             ttsLoading.value = true;
             try {
@@ -1250,7 +1250,7 @@
         function saveGlobalToken() {
           GH.safeSetStorage(STORAGE_TOKEN, globalToken.value.trim());
           notify('GitHub Token 已保存至当前浏览器');
-          if (!activeSource.value.isDemo) {
+          if (activeSource.value && !activeSource.value.isDemo) {
             loadActiveBook(true);
           }
         }
@@ -1265,7 +1265,7 @@
           newRepoForm.owner = detected.owner || '';
           GH.safeSetStorage(STORAGE_TOKEN, detected.token);
           notify('已复用同源 GitHub Token');
-          if (!activeSource.value.isDemo) {
+          if (activeSource.value && !activeSource.value.isDemo) {
             loadActiveBook(true);
           }
         }

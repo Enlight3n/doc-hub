@@ -96,8 +96,8 @@
             @click.stop="switcherMenuOpen = !switcherMenuOpen"
             title="快速切换到其他书"
           >
-            <span class="dh-accent-dot" :class="activeSource.accent || 'cobalt'"></span>
-            <span class="dh-switcher-label">{{ viewMode === 'shelf' ? '选择一本书' : activeSource.name }}</span>
+            <span class="dh-accent-dot" :class="(activeSource && activeSource.accent) || 'cobalt'"></span>
+            <span class="dh-switcher-label">{{ (viewMode === 'shelf' || !activeSource) ? '选择一本书' : activeSource.name }}</span>
             <span class="dh-switcher-caret">▾</span>
           </button>
 
@@ -194,7 +194,7 @@
       <aside class="dh-sidebar" :class="{ open: mobileDrawerOpen }">
         <div class="dh-sidebar-head">
           <div class="dh-sidebar-group-label">{{ activeGroupLabel }}</div>
-          <div class="dh-sidebar-book-name">{{ activeSource.name }}</div>
+          <div class="dh-sidebar-book-name">{{ activeSource ? activeSource.name : '未选择书籍' }}</div>
         </div>
 
         <div v-if="sidebarGroups.length === 0 && !loadingBook" style="padding:12px 10px;font-size:12.5px;color:var(--vp-c-text-3);line-height:1.6;">
@@ -225,7 +225,7 @@
           <div v-if="errorMessage && !loadingBook && !loadingPage" class="ec-card" style="border-color:var(--ec-border-strong);">
             <div class="ec-kicker">PRIVATE REPOSITORY CONNECTION</div>
             <div class="ec-card-title" style="font-size:16px;margin-bottom:6px;">
-              尚未连接到 {{ activeSource.owner }}/{{ activeSource.repo }}{{ activeSource.subpath ? (' (' + activeSource.subpath + ')') : '' }}
+              尚未连接到 {{ activeSource ? (activeSource.owner + '/' + activeSource.repo + (activeSource.subpath ? (' (' + activeSource.subpath + ')') : '')) : '任何书源' }}
             </div>
             <p style="font-size:13.5px;color:var(--vp-c-text-2);line-height:1.7;margin:8px 0 14px;">
               {{ errorMessage }}
