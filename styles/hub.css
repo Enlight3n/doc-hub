@@ -234,7 +234,7 @@ html.dark .dh-topbar {
   width: 100%;
   margin: 0;
   display: grid;
-  grid-template-columns: 272px minmax(0, 1fr) 224px;
+  grid-template-columns: 284px minmax(0, 1fr) 252px;
   min-height: calc(100vh - 56px);
 }
 
@@ -329,9 +329,9 @@ html.dark .dh-topbar {
   color: var(--vp-c-text-1);
 }
 .dh-nav-title-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 .dh-nav-chevron {
   flex: 0 0 auto;
@@ -579,6 +579,8 @@ html.dark .dh-book-card:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.40); }
   color: var(--vp-c-text-2);
   font-size: 13.5px;
   line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
@@ -628,9 +630,8 @@ html.dark .dh-book-card:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.40); }
   text-decoration: none;
   font-size: 12.5px;
   line-height: 1.45;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
   transition: all 0.14s ease;
 }
 .dh-outline-link.level-3 {
