@@ -15,32 +15,83 @@
   var Demo = root.DocHubDemo;
   var TTS = root.DocHubTTS;
 
-  /* 预设书架：仅包含 2 本零私密数据的公开样板书（无任何私有仓名或个人信息） */
+  /* 默认书架为空（不再预置公开样板书，由用户自行添加私有仓或本地目录） */
   function getDefaultShelf() {
-    return [
-      {
-        id: 'demo_public_showcase',
-        isDemo: true,
-        group: '公开样板',
-        name: 'Doc Hub · 阅读器指南',
-        owner: '',
-        repo: 'doc-hub',
-        branch: 'main',
-        subpath: '',
-        accent: 'cobalt'
-      },
-      {
-        id: 'demo_sample_project',
-        isDemo: true,
-        group: '公开样板',
-        name: '示例项目 · 107 版本',
-        owner: '',
-        repo: 'doc-hub',
-        branch: 'main',
-        subpath: 'demo-107',
-        accent: 'emerald'
-      }
-    ];
+    return [];
+  }
+
+  /* IndexedDB 持久化本地目录句柄（FileSystemDirectoryHandle） */
+  var IDB_NAME = 'dochub_fs_handles_v1';
+  var IDB_STORE = 'handles';
+  function openHandleDb() {
+    return new Promise(function (resolve, reject) {
+      if (!root.indexedDB) { resolve(null); return; }
+      var req = root.indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+  async function idbPutHandle(key, handle) {
+    try {
+      var db = await openHandleDb();
+      if (!db) return;
+      await new Promise(function (resolve, reject) {
+        var tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(handle, key);
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    } catch (_) {}
+  }
+  async function idbDeleteHandle(key) {
+    try {
+      var db = await openHandleDb();
+      if (!db) return;
+      await new Promise(function (resolve, reject) {
+        var tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    } catch (_) {}
+  }
+  async function idbLoadAllHandles() {
+    var map = {};
+    try {
+      var db = await openHandleDb();
+      if (!db) return map;
+      await new Promise(function (resolve, reject) {
+        var tx = db.transaction(IDB_STORE, 'readonly');
+        var req = tx.objectStore(IDB_STORE).openCursor();
+        req.onsuccess = function (e) {
+          var cursor = e.target.result;
+          if (cursor) {
+            map[cursor.key] = cursor.value;
+            cursor.continue();
+          } else {
+            resolve();
+          }
+        };
+        req.onerror = function () { reject(req.error); };
+      });
+    } catch (_) {}
+    return map;
+  }
+  async function ensureDirReadPermission(dirHandle) {
+    if (!dirHandle || typeof dirHandle.queryPermission !== 'function') return true;
+    var perm = await dirHandle.queryPermission({ mode: 'read' });
+    if (perm === 'granted') return true;
+    if (typeof dirHandle.requestPermission === 'function') {
+      perm = await dirHandle.requestPermission({ mode: 'read' });
+      return perm === 'granted';
+    }
+    return false;
   }
 
   function getSourceGroupLabel(src) {
@@ -275,7 +326,9 @@
         try {
           var rawSources = GH.safeGetStorage(STORAGE_SOURCES, '');
           var parsed = rawSources ? JSON.parse(rawSources) : null;
-          sources.value = (Array.isArray(parsed) && parsed.length > 0) ? parsed : getDefaultShelf();
+          sources.value = Array.isArray(parsed)
+            ? parsed.filter(function (s) { return s && !s.isDemo; })
+            : getDefaultShelf();
         } catch (_) {
           sources.value = getDefaultShelf();
         }
@@ -284,9 +337,9 @@
           GH.safeSetStorage(STORAGE_SOURCES, JSON.stringify(sources.value));
         }
 
-        var initialActiveId = GH.safeGetStorage(STORAGE_ACTIVE, '') || sources.value[0].id;
+        var initialActiveId = GH.safeGetStorage(STORAGE_ACTIVE, '') || (sources.value[0] ? sources.value[0].id : '');
         if (!sources.value.some(function (s) { return s.id === initialActiveId; })) {
-          initialActiveId = sources.value[0].id;
+          initialActiveId = sources.value[0] ? sources.value[0].id : '';
         }
         var activeSourceId = Vue.ref(initialActiveId);
 
@@ -682,6 +735,7 @@
             books.forEach(function (b, idx) {
               var bid = id + '_' + idx;
               localDirHandles[bid] = dirHandle;
+              idbPutHandle(bid, dirHandle);
               sources.value.push({
                 id: bid,
                 isDemo: false,
@@ -697,7 +751,8 @@
               });
               if (!firstId) firstId = bid;
             });
-            notify('已打开本地目录：' + dirHandle.name + '（' + books.length + ' 本）');
+            persistSources();
+            notify('已打开并记住本地目录：' + dirHandle.name + '（' + books.length + ' 本）');
             shelfModalOpen.value = false;
             if (firstId) switchSource(firstId);
           } catch (err) {
@@ -711,6 +766,8 @@
           if (source.isFsHandle) {
             var dh = localDirHandles[source.id];
             if (!dh) throw new Error('本地目录授权已失效，请在「设置 → + 本地目录」重新选择');
+            var ok = await ensureDirReadPermission(dh);
+            if (!ok) throw new Error('未授予本地目录读取权限，请点击重新打开并允许读取');
             var tree = [];
             await walkDirHandle(dh, '', tree);
             return tree;
@@ -728,6 +785,8 @@
           if (source.isFsHandle) {
             var dh = localDirHandles[source.id];
             if (!dh) throw new Error('本地目录授权已失效，请重新选择');
+            var ok = await ensureDirReadPermission(dh);
+            if (!ok) throw new Error('未授予本地目录读取权限');
             return await readHandleText(dh, node.path);
           }
           if (source.isLocal) {
@@ -1302,12 +1361,23 @@
         function requestRemoveSource(id) {
           if (pendingDeleteId.value === id) {
             var idx = sources.value.findIndex(function (s) { return s.id === id; });
-            if (idx !== -1 && sources.value.length > 1) {
+            if (idx !== -1) {
               var removed = sources.value.splice(idx, 1)[0];
+              if (removed && removed.isFsHandle) {
+                delete localDirHandles[removed.id];
+                idbDeleteHandle(removed.id);
+              }
               persistSources();
               notify('已从书架移除：' + removed.name);
               if (activeSourceId.value === id) {
-                switchSource(sources.value[0].id);
+                if (sources.value.length > 0) {
+                  switchSource(sources.value[0].id);
+                } else {
+                  activeSourceId.value = '';
+                  sidebarGroups.value = [];
+                  errorMessage.value = '';
+                  unmountArticleApp();
+                }
               }
             }
             pendingDeleteId.value = '';
@@ -1448,8 +1518,16 @@
           window.addEventListener('scroll', onWindowScroll, { passive: true });
           window.addEventListener('keydown', onGlobalKeydown);
           window.addEventListener('click', onGlobalClick);
+          var savedHandles = await idbLoadAllHandles();
+          Object.keys(savedHandles).forEach(function (k) {
+            localDirHandles[k] = savedHandles[k];
+          });
           await discoverLocalMountedBooks();
-          loadActiveBook(false);
+          if (activeSource.value) {
+            loadActiveBook(false);
+          } else {
+            openShelfView();
+          }
         });
 
         Vue.onUnmounted(function () {
