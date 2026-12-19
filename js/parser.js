@@ -102,7 +102,44 @@
     return discovered;
   }
 
-  /* 从 VitePress config.mts 源码中安全提取 title 与 sidebar 章节树（支持 const docsSidebar 变量引用） */
+  /* 按括号平衡精确截取 [...] 或 {...} 字面量（正确忽略字符串字面量与注释中的括号） */
+  function extractBalancedLiteral(text, openIndex, openChar, closeChar) {
+    if (!text || openIndex < 0 || text[openIndex] !== openChar) return '';
+    var depth = 0;
+    var inStr = '';
+    var escaped = false;
+    var inLineComment = false;
+    var inBlockComment = false;
+    for (var i = openIndex; i < text.length; i++) {
+      var ch = text[i];
+      var next = text[i + 1];
+      if (inLineComment) {
+        if (ch === '\n') inLineComment = false;
+        continue;
+      }
+      if (inBlockComment) {
+        if (ch === '*' && next === '/') { inBlockComment = false; i++; }
+        continue;
+      }
+      if (inStr) {
+        if (escaped) { escaped = false; continue; }
+        if (ch === '\\') { escaped = true; continue; }
+        if (ch === inStr) inStr = '';
+        continue;
+      }
+      if (ch === '/' && next === '/') { inLineComment = true; i++; continue; }
+      if (ch === '/' && next === '*') { inBlockComment = true; i++; continue; }
+      if (ch === '\'' || ch === '"' || ch === '`') { inStr = ch; continue; }
+      if (ch === openChar) depth++;
+      else if (ch === closeChar) {
+        depth--;
+        if (depth === 0) return text.slice(openIndex, i + 1);
+      }
+    }
+    return '';
+  }
+
+  /* 从 VitePress config.mts 源码中安全提取 title 与 sidebar 章节树（支持任意层嵌套与 const docsSidebar 变量引用） */
   function parseVitePressConfig(configText, markdownPathsInBook) {
     var titleMatch = configText.match(/title\s*:\s*['"`]([^'"`]+)['"`]/);
     var bookTitle = titleMatch ? titleMatch[1] : '';
@@ -110,10 +147,12 @@
     var groups = [];
     try {
       var arrayVarMap = {};
-      var varRegex = /const\s+([A-Za-z0-9_$]+)\s*=\s*(\[\s*\{[\s\S]*?\n\])/g;
+      var varRegex = /const\s+([A-Za-z0-9_$]+)\s*=\s*\[/g;
       var vm;
       while ((vm = varRegex.exec(configText)) !== null) {
-        var parsedArr = evalObjectLiteralSafe(vm[2]);
+        var arrStart = vm.index + vm[0].length - 1;
+        var balancedArr = extractBalancedLiteral(configText, arrStart, '[', ']');
+        var parsedArr = balancedArr ? evalObjectLiteralSafe(balancedArr) : null;
         if (Array.isArray(parsedArr)) {
           arrayVarMap[vm[1]] = parsedArr;
         }
@@ -123,21 +162,27 @@
         var firstKey = Object.keys(arrayVarMap)[0];
         groups = normalizeSidebarGroups(arrayVarMap[firstKey]);
       } else {
-        var sbMatch = configText.match(/sidebar\s*:\s*(\[[\s\S]*?\n\s*\])/);
-        if (sbMatch) {
-          var directArr = evalObjectLiteralSafe(sbMatch[1]);
+        var sbArrMatch = configText.match(/sidebar\s*:\s*\[/);
+        if (sbArrMatch) {
+          var sbStart = sbArrMatch.index + sbArrMatch[0].length - 1;
+          var sbLiteral = extractBalancedLiteral(configText, sbStart, '[', ']');
+          var directArr = sbLiteral ? evalObjectLiteralSafe(sbLiteral) : null;
           if (Array.isArray(directArr)) groups = normalizeSidebarGroups(directArr);
         } else {
-          var objSbMatch = configText.match(/sidebar\s*:\s*\{([\s\S]*?)\n\s*\}/);
-          if (objSbMatch) {
-            var merged = [];
-            var subArrRegex = /:\s*(\[[\s\S]*?\])/g;
-            var sm;
-            while ((sm = subArrRegex.exec(objSbMatch[1])) !== null) {
-              var sub = evalObjectLiteralSafe(sm[1]);
-              if (Array.isArray(sub)) merged = merged.concat(normalizeSidebarGroups(sub));
+          var sbObjMatch = configText.match(/sidebar\s*:\s*\{/);
+          if (sbObjMatch) {
+            var objStart = sbObjMatch.index + sbObjMatch[0].length - 1;
+            var objLiteral = extractBalancedLiteral(configText, objStart, '{', '}');
+            var directObj = objLiteral ? evalObjectLiteralSafe(objLiteral) : null;
+            if (directObj && typeof directObj === 'object') {
+              var merged = [];
+              Object.keys(directObj).forEach(function (k) {
+                if (Array.isArray(directObj[k])) {
+                  merged = merged.concat(normalizeSidebarGroups(directObj[k]));
+                }
+              });
+              groups = dedupSidebarGroups(merged);
             }
-            groups = dedupSidebarGroups(merged);
           }
         }
       }
