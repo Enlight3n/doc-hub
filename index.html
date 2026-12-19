@@ -201,32 +201,14 @@
           暂无章节目录。请确认已配置 GitHub Token 且目标私有仓已推送。
         </div>
 
-        <div v-for="(group, gIdx) in sidebarGroups" :key="gIdx" class="dh-nav-group">
-          <div class="dh-nav-group-title">{{ group.text }}</div>
-          <button
-            v-for="item in (group.items || [])"
-            :key="item.link"
-            type="button"
-            class="dh-nav-item"
-            :class="{ active: currentRoute === item.link }"
-            @click="loadChapter(item.link, '', false)"
-          >
-            {{ item.text }}
-          </button>
-          <div v-for="(sub, sIdx) in (group.subGroups || [])" :key="sIdx" class="dh-nav-subgroup">
-            <div class="dh-nav-subgroup-title">{{ sub.text }}</div>
-            <button
-              v-for="sItem in sub.items"
-              :key="sItem.link"
-              type="button"
-              class="dh-nav-item"
-              :class="{ active: currentRoute === sItem.link }"
-              @click="loadChapter(sItem.link, '', false)"
-            >
-              {{ sItem.text }}
-            </button>
-          </div>
-        </div>
+        <dh-sidebar-node
+          v-for="(group, gIdx) in sidebarGroups"
+          :key="gIdx"
+          :node="group"
+          :depth="0"
+          :current-route="currentRoute"
+          @select="loadChapter($event, '', false)"
+        ></dh-sidebar-node>
       </aside>
 
       <!-- 中央正文区 -->

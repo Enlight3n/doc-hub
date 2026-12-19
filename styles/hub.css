@@ -295,6 +295,39 @@ html.dark .dh-topbar {
   font-weight: 650;
   color: var(--vp-c-text-3);
 }
+.dh-nav-collapsible {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+  font-family: inherit;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.dh-nav-collapsible:hover {
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+}
+.dh-nav-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dh-nav-chevron {
+  flex: 0 0 auto;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--vp-c-text-3);
+  transition: transform 0.16s ease;
+}
+.dh-nav-chevron.collapsed {
+  transform: rotate(-90deg);
+}
 
 /* Shelf group header inside Settings modal */
 .dh-shelf-group { margin-bottom: 14px; }

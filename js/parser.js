@@ -166,32 +166,38 @@
     (rawArr || []).forEach(function (g) {
       if (!g) return;
       if (Array.isArray(g.items)) {
-        var items = [];
-        var subGroups = [];
-        g.items.forEach(function (it) {
-          if (it && it.link) {
-            items.push({ text: it.text || it.link, link: normalizeRouteLink(it.link) });
-          } else if (it && Array.isArray(it.items)) {
-            var subItems = [];
-            it.items.forEach(function (sub) {
-              if (sub && sub.link) {
-                subItems.push({ text: sub.text || sub.link, link: normalizeRouteLink(sub.link) });
-              }
-            });
-            if (subItems.length) {
-              subGroups.push({ text: it.text || '子分组', items: subItems });
-            }
-          }
-        });
-        if (items.length || subGroups.length) {
-          out.push({ text: g.text || '章节目录', items: items, subGroups: subGroups });
+        var parsed = normalizeSidebarGroupNode(g);
+        if (parsed.items.length || parsed.subGroups.length) {
+          out.push(parsed);
         }
       } else if (g.link) {
-        if (!out.length) out.push({ text: '目录', items: [], subGroups: [] });
+        if (!out.length) out.push({ text: '目录', collapsed: false, items: [], subGroups: [] });
         out[0].items.push({ text: g.text || g.link, link: normalizeRouteLink(g.link) });
       }
     });
     return out;
+  }
+
+  function normalizeSidebarGroupNode(g) {
+    var items = [];
+    var subGroups = [];
+    (g.items || []).forEach(function (it) {
+      if (!it) return;
+      if (it.link) {
+        items.push({ text: it.text || it.link, link: normalizeRouteLink(it.link) });
+      } else if (Array.isArray(it.items)) {
+        var sub = normalizeSidebarGroupNode(it);
+        if (sub.items.length || sub.subGroups.length) {
+          subGroups.push(sub);
+        }
+      }
+    });
+    return {
+      text: g.text || '章节目录',
+      collapsed: !!g.collapsed,
+      items: items,
+      subGroups: subGroups
+    };
   }
 
   function dedupSidebarGroups(groups) {

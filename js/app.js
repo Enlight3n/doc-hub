@@ -899,26 +899,23 @@
           });
         }
 
-        // 展平章节列表，用于计算上一章 / 下一章以及站内搜索（兼容嵌套子分组）
+        // 展平章节列表，用于计算上一章 / 下一章以及站内搜索（递归支持任意级嵌套分组）
         var flatChapters = Vue.computed(function () {
           var list = [];
           var seen = {};
-          (sidebarGroups.value || []).forEach(function (g) {
-            (g.items || []).forEach(function (it) {
+          function walk(node, pathPrefix) {
+            var prefix = pathPrefix ? (pathPrefix + ' / ' + node.text) : node.text;
+            (node.items || []).forEach(function (it) {
               if (it.link && !seen[it.link]) {
                 seen[it.link] = true;
-                list.push({ group: g.text, text: it.text, link: it.link });
+                list.push({ group: prefix, text: it.text, link: it.link });
               }
             });
-            (g.subGroups || []).forEach(function (sg) {
-              (sg.items || []).forEach(function (it) {
-                if (it.link && !seen[it.link]) {
-                  seen[it.link] = true;
-                  list.push({ group: g.text + ' / ' + sg.text, text: it.text, link: it.link });
-                }
-              });
+            (node.subGroups || []).forEach(function (sg) {
+              walk(sg, prefix);
             });
-          });
+          }
+          (sidebarGroups.value || []).forEach(function (g) { walk(g, ''); });
           return list;
         });
 
@@ -1527,7 +1524,61 @@
           toggleTtsBar: toggleTtsBar,
           toggleTtsPlay: toggleTtsPlay,
           ttsStep: ttsStep,
-          cycleTtsRate: cycleTtsRate
+          cycleTtsRate: cycleTtsRate,
+          toggleSidebarGroup: function (node) {
+            if (node) node.collapsed = !node.collapsed;
+          }
+        };
+      }
+    });
+
+    app.component('dh-sidebar-node', {
+      name: 'DhSidebarNode',
+      props: {
+        node: { type: Object, required: true },
+        depth: { type: Number, default: 0 },
+        currentRoute: { type: String, default: '' }
+      },
+      emits: ['select'],
+      setup: function (props, ctx) {
+        return function () {
+          var node = props.node;
+          var depth = props.depth;
+          var isRoot = depth === 0;
+          var isCollapsed = !!node.collapsed;
+          var children = [];
+
+          children.push(Vue.h('button', {
+            type: 'button',
+            class: isRoot ? 'dh-nav-group-title dh-nav-collapsible' : 'dh-nav-subgroup-title dh-nav-collapsible',
+            'aria-expanded': isCollapsed ? 'false' : 'true',
+            onClick: function () { node.collapsed = !node.collapsed; }
+          }, [
+            Vue.h('span', { class: 'dh-nav-title-text' }, node.text),
+            Vue.h('span', { class: ['dh-nav-chevron', { collapsed: isCollapsed }] }, '▾')
+          ]));
+
+          if (!isCollapsed) {
+            (node.items || []).forEach(function (it) {
+              children.push(Vue.h('button', {
+                key: it.link,
+                type: 'button',
+                class: ['dh-nav-item', { active: props.currentRoute === it.link }],
+                onClick: function () { ctx.emit('select', it.link); }
+              }, it.text));
+            });
+            (node.subGroups || []).forEach(function (sub, idx) {
+              children.push(Vue.h(Vue.resolveComponent('dh-sidebar-node'), {
+                key: (sub.text || 'sub') + '-' + idx,
+                node: sub,
+                depth: depth + 1,
+                currentRoute: props.currentRoute,
+                onSelect: function (link) { ctx.emit('select', link); }
+              }));
+            });
+          }
+
+          return Vue.h('div', { class: isRoot ? 'dh-nav-group' : 'dh-nav-subgroup' }, children);
         };
       }
     });
