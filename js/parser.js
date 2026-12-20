@@ -17,7 +17,7 @@
     var normRoot = normalizePath(rootSubpath);
     var rootPrefix = normRoot ? (normRoot + '/') : '';
     var defaultGroup = normRoot ? (repo + '/' + normRoot) : repo;
-    var ignoreDirs = { '.vitepress': 1, 'node_modules': 1, '_archive': 1, '_shared': 1, 'assets': 1, 'images': 1, 'public': 1, '.git': 1 };
+    var ignoreDirs = { '.vitepress': 1, 'node_modules': 1, '_archive': 1, '_shared': 1, '_audio': 1, 'tools': 1, 'scripts': 1, 'assets': 1, 'images': 1, 'public': 1, '.git': 1 };
     var accentCycle = ['cobalt', 'emerald', 'amber', 'violet'];
 
     function pickAccent(name, idx) {
