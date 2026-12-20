@@ -130,8 +130,31 @@
       </aside>
 
       <!-- 中央正文区 -->
-      <main class="dh-main" @click="onArticleClick">
-        <div class="dh-article-wrap">
+      <main class="dh-main" :class="{ 'tts-open': ttsBarOpen }" @click="onArticleClick" @dblclick="onArticleDblClick">
+        <div id="dh-article-wrap" class="dh-article-wrap">
+          <!-- 桌面/移动统一可上下拖动的朗读扫描线 -->
+          <div
+            v-if="ttsBarOpen && ttsScanVisible"
+            class="dh-scan-line"
+            :class="{ dragging: ttsDragging, playing: ttsPlaying }"
+            :style="{ top: ttsScanY + 'px' }"
+          >
+            <div class="dh-scan-beam"></div>
+            <div
+              class="dh-scan-handle"
+              @pointerdown.stop.prevent="onScanHandleDown"
+              title="按住上下拖动调整朗读进度（支持跨屏自动滚屏）"
+            >
+              <span class="dh-scan-grip">⋮⋮</span>
+              <span class="dh-scan-time">{{ ttsScanTimeLabel }}</span>
+            </div>
+            <div v-if="ttsDragging && ttsDragPreview" class="dh-scan-tooltip">
+              <div class="dh-scan-tip-head">
+                {{ ttsDragPreview.heading || '跳转位置' }} · {{ ttsDragPreview.timeLabel }}
+              </div>
+              <div class="dh-scan-tip-text">{{ ttsDragPreview.text }}</div>
+            </div>
+          </div>
           <!-- 未定位到目标书 -->
           <div v-if="bookNotFound && !loadingBook" class="ec-card" style="border-color:var(--ec-border-strong);padding:26px 20px;">
             <div class="ec-kicker">BOOK NOT FOUND</div>
@@ -328,38 +351,92 @@
       </div>
     </div>
 
-    <!-- 底部悬浮听书控制栏 -->
-    <div v-if="ttsBarOpen" class="dh-tts-bar">
-      <div class="dh-tts-top">
-        <span class="dh-tts-badge">
-          {{ ttsMode === 'repo-audio' ? '🎧 离线音频' : '🗣️ 实时朗读' }}
-        </span>
-        <div class="dh-tts-subtitle" :title="ttsCurrentLine">
-          {{ ttsCurrentLine }}
+    <!-- 底部悬浮同步字幕 + B站式小节分段进度条 + 听书控制栏 -->
+    <div v-if="ttsBarOpen" class="dh-tts-dock-wrap">
+      <!-- 可开关悬浮同步字幕条（点击聚焦回当前扫描线） -->
+      <div
+        v-if="ttsShowCaption && ttsCaptionText"
+        class="dh-tts-caption-card"
+        @click="scrollToActiveScan"
+        title="点击定位回当前正在朗读的正文段落"
+      >
+        <div class="dh-tts-caption-meta">
+          <span>{{ ttsActiveChapterTitle || formatChapterTitleForMedia() }}</span>
+          <span style="opacity:0.75;font-weight:500;">
+            {{ ttsHasExactMeta ? '同步字幕 · 点击回定位' : '段落预览 · 点击回定位' }}
+          </span>
         </div>
-        <button type="button" class="dh-icon-btn" style="height:26px;padding:0 8px;font-size:11.5px;" @click="toggleTtsBar">
-          ✕
-        </button>
+        <div class="dh-tts-caption-text">{{ ttsCaptionText }}</div>
       </div>
-      <div class="dh-tts-controls">
-        <div class="dh-tts-btn-group">
-          <button type="button" class="dh-icon-btn" style="height:30px;" @click="ttsStep(-1)">
-            {{ ttsMode === 'repo-audio' ? '⏪ -15s' : '⏮ 上一句' }}
-          </button>
-          <button type="button" class="dh-icon-btn primary" style="height:30px;padding:0 14px;" @click="toggleTtsPlay">
-            {{ ttsPlaying ? '⏸ 暂停' : '▶ 播放' }}
-          </button>
-          <button type="button" class="dh-icon-btn" style="height:30px;" @click="ttsStep(1)">
-            {{ ttsMode === 'repo-audio' ? '+15s ⏩' : '下一句 ⏭' }}
+
+      <div class="dh-tts-bar">
+        <div class="dh-tts-top">
+          <span class="dh-tts-badge">
+            {{ ttsMode === 'repo-audio' ? (ttsHasExactMeta ? '🎧 精准听书' : '🎧 离线音频') : '🗣️ 实时朗读' }}
+          </span>
+          <div class="dh-tts-subtitle" :title="ttsCurrentLine">
+            {{ ttsCurrentLine }}
+          </div>
+          <button type="button" class="dh-icon-btn" style="height:26px;padding:0 8px;font-size:11.5px;" @click="toggleTtsBar" title="关闭听书">
+            ✕
           </button>
         </div>
-        <div class="dh-tts-btn-group">
-          <button type="button" class="dh-icon-btn" style="height:30px;font-family:var(--vp-font-family-mono);" @click="cycleTtsRate">
-            {{ ttsRate }}x
-          </button>
-          <button type="button" class="dh-icon-btn" :class="{ primary: ttsAutoNext }" style="height:30px;" @click="ttsAutoNext = !ttsAutoNext">
-            {{ ttsAutoNext ? '🔁 连播下一章' : '单章播完即停' }}
-          </button>
+
+        <!-- B 站式小节分段进度条（悬停预览小节名与时间，点击/拖动秒跳） -->
+        <div
+          v-if="ttsMode === 'repo-audio' && ttsAudioDuration > 0"
+          class="dh-bili-progress-wrap"
+          @pointerdown.stop.prevent="onProgressPointerDown"
+          @pointermove="onProgressPointerMove"
+          @pointerleave="onProgressPointerLeave"
+        >
+          <div
+            v-if="ttsProgHover"
+            class="dh-bili-hover-tip"
+            :style="{ left: ttsProgHover.leftPct + '%' }"
+          >
+            {{ ttsProgHover.title ? (ttsProgHover.title + ' · ') : '' }}{{ ttsProgHover.timeLabel }}
+          </div>
+          <div class="dh-bili-track">
+            <div
+              v-for="(seg, sIdx) in ttsProgressSegments"
+              :key="sIdx"
+              class="dh-bili-seg"
+              :class="{ active: seg.isActive, hovered: ttsProgHover && ttsProgHover.segIdx === sIdx }"
+              :style="{ flexGrow: seg.weight, flexBasis: '0%' }"
+            >
+              <div class="dh-bili-seg-fill" :style="{ width: seg.fillPct + '%' }"></div>
+            </div>
+            <div class="dh-bili-thumb" :style="{ left: ttsProgressPct + '%' }"></div>
+          </div>
+        </div>
+
+        <div class="dh-tts-controls">
+          <div class="dh-tts-btn-group">
+            <button type="button" class="dh-icon-btn" style="height:30px;" @click="ttsStep(-1)">
+              {{ ttsMode === 'repo-audio' ? '⏪ -15s' : '⏮ 上一句' }}
+            </button>
+            <button type="button" class="dh-icon-btn primary" style="height:30px;padding:0 14px;" @click="toggleTtsPlay">
+              {{ ttsPlaying ? '⏸ 暂停' : '▶ 播放' }}
+            </button>
+            <button type="button" class="dh-icon-btn" style="height:30px;" @click="ttsStep(1)">
+              {{ ttsMode === 'repo-audio' ? '+15s ⏩' : '下一句 ⏭' }}
+            </button>
+          </div>
+          <div class="dh-tts-btn-group">
+            <button type="button" class="dh-icon-btn" :class="{ primary: ttsShowCaption }" style="height:30px;" @click="ttsShowCaption = !ttsShowCaption" title="开关同步字幕">
+              💬 字幕
+            </button>
+            <button type="button" class="dh-icon-btn" :class="{ primary: ttsAutoFollow }" style="height:30px;" @click="ttsAutoFollow = !ttsAutoFollow" title="播放时自动滚屏跟随扫描线">
+              🎯 跟随
+            </button>
+            <button type="button" class="dh-icon-btn" style="height:30px;font-family:var(--vp-font-family-mono);" @click="cycleTtsRate" title="切换倍速">
+              {{ ttsRate }}x
+            </button>
+            <button type="button" class="dh-icon-btn" :class="{ primary: ttsAutoNext }" style="height:30px;" @click="ttsAutoNext = !ttsAutoNext">
+              {{ ttsAutoNext ? '🔁 连播' : '单章' }}
+            </button>
+          </div>
         </div>
       </div>
     </div>
