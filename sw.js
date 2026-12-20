@@ -1,14 +1,16 @@
 /* Doc Hub · sw.js — 轻量静态外壳缓存（GitHub API 请求永不拦截，交由 IndexedDB 按 Blob SHA 精确管理） */
-var CACHE_NAME = 'dochub-shell-v2';
+var CACHE_NAME = 'dochub-shell-v3';
 var SHELL_ASSETS = [
   './',
   './index.html',
+  './book.html',
   './styles/hub.css',
   './js/github.js',
   './js/parser.js',
-  './js/demo.js',
+  './js/store.js',
+  './js/home.js',
+  './js/reader.js',
   './js/tts.js',
-  './js/app.js',
   './manifest.json'
 ];
 
@@ -47,7 +49,7 @@ self.addEventListener('fetch', function (event) {
       }
       return res;
     }).catch(function () {
-      return caches.match(event.request);
+      return caches.match(event.request, { ignoreSearch: true });
     })
   );
 });

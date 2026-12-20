@@ -4,323 +4,348 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0c0e" />
-  <title>Doc Hub · 多私有仓技术知识书架</title>
+  <title>Doc Hub · 工作空间与书架主页</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark.min.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <link rel="stylesheet" href="./styles/hub.css" />
   <style>
     [v-cloak] { display: none !important; }
-    .dh-progress-track {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 2.5px;
-      z-index: 90;
-      pointer-events: none;
-      background: transparent;
-    }
-    .dh-progress-bar {
-      height: 100%;
-      background: var(--vp-c-brand-1);
-      transition: width 0.08s linear;
-    }
-    .dh-toast {
-      position: fixed;
-      bottom: 22px;
-      right: 20px;
-      z-index: 95;
-      max-width: 380px;
-      padding: 10px 14px;
-      border-radius: 10px;
-      border: 1px solid var(--ec-border-strong);
-      background: var(--vp-c-bg-elv);
-      color: var(--vp-c-text-1);
-      font-size: 13px;
-      font-weight: 550;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
-    }
-    .dh-toast.warn {
-      border-color: rgba(245, 158, 11, 0.45);
-      color: var(--ec-warn);
-    }
-    .dh-form-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .dh-field-label {
-      display: block;
-      font-size: 11.5px;
-      font-weight: 650;
-      color: var(--vp-c-text-2);
-      margin-bottom: 4px;
-    }
-    @media (max-width: 640px) {
-      .dh-form-grid { grid-template-columns: 1fr; }
-      .dh-book-switcher { max-width: 175px; }
-      .dh-book-select { max-width: 135px; }
-    }
   </style>
 </head>
 <body>
-  <div id="dh-boot-fallback" style="padding:24px;font-family:system-ui,sans-serif;font-size:13px;color:#8e8e98;text-align:center;">
-    正在启动 Doc Hub 阅读引擎…
+  <div id="dh-boot-fallback" class="dh-boot-fallback">
+    正在启动 Doc Hub 工作空间…
   </div>
 
-  <div id="app" v-cloak :data-accent="activeSource ? activeSource.accent : 'emerald'">
-    <!-- 顶部阅读进度条 -->
-    <div class="dh-progress-track">
-      <div class="dh-progress-bar" :style="{ width: scrollProgress + '%' }"></div>
-    </div>
-
-    <!-- 顶部导航栏 -->
+  <div id="app" v-cloak :data-accent="activeWorkspace ? activeWorkspace.accent : 'emerald'">
+    <!-- 顶部极简导航栏 -->
     <header class="dh-topbar">
       <div class="dh-brand-cluster">
-        <button v-if="viewMode === 'book'" type="button" class="dh-icon-btn dh-mobile-only" @click="mobileDrawerOpen = !mobileDrawerOpen" aria-label="打开章节目录">
-          ☰ 目录
+        <button type="button" class="dh-icon-btn dh-mobile-only" @click="mobileWsOpen = !mobileWsOpen" aria-label="展开工作空间列表">
+          ☰ 工作空间
         </button>
 
-        <button type="button" class="dh-shelf-btn" :class="{ active: viewMode === 'shelf' }" @click="openShelfView" title="回到书架门面，查看全部书籍">
+        <a href="./index.html" class="dh-brand-link" title="Doc Hub 工作空间门户">
           <span>📚</span>
-          <span>书架</span>
-        </button>
+          <span>Doc Hub</span>
+        </a>
 
-        <span class="dh-crumb-sep">/</span>
-
-        <div class="dh-switcher-wrap">
-          <button
-            type="button"
-            class="dh-switcher-trigger"
-            :class="{ open: switcherMenuOpen }"
-            @click.stop="switcherMenuOpen = !switcherMenuOpen"
-            title="快速切换到其他书"
-          >
-            <span class="dh-accent-dot" :class="(activeSource && activeSource.accent) || 'cobalt'"></span>
-            <span class="dh-switcher-label">{{ (viewMode === 'shelf' || !activeSource) ? '选择一本书' : activeSource.name }}</span>
-            <span class="dh-switcher-caret">▾</span>
-          </button>
-
-          <div v-if="switcherMenuOpen" class="dh-switcher-panel">
-            <div v-for="grp in groupedSources" :key="grp.label">
-              <div class="dh-switcher-group-title">{{ grp.label }}</div>
-              <button
-                v-for="src in grp.items"
-                :key="src.id"
-                type="button"
-                class="dh-switcher-item"
-                :class="{ active: viewMode === 'book' && src.id === activeSourceId }"
-                @click="switchSource(src.id)"
-              >
-                <span class="dh-accent-dot" :class="src.accent || 'emerald'"></span>
-                <div style="min-width:0;flex:1;">
-                  <div style="font-size:13px;font-weight:620;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ src.name }}</div>
-                  <div class="dh-switcher-item-meta">{{ src.isDemo ? '公开样板 · 无需密钥' : (src.owner + '/' + src.repo + (src.subpath ? '/' + src.subpath : '')) }}</div>
-                </div>
-                <span v-if="viewMode === 'book' && src.id === activeSourceId" style="font-size:12px;">✓</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <template v-if="activeWorkspace">
+          <span class="dh-crumb-sep">/</span>
+          <span class="dh-crumb-current">{{ activeWorkspace.name }}</span>
+          <span class="dh-home-pill">主页</span>
+        </template>
       </div>
 
       <div class="dh-actions">
-        <button type="button" class="dh-icon-btn" :class="{ primary: ttsBarOpen || hasRepoAudio }" @click="toggleTtsBar" title="听书">
-          🎧 <span class="dh-desktop-only">听书</span>
+        <button type="button" class="dh-icon-btn primary" @click="openAddWsModal" title="添加 GitHub 仓库工作空间">
+          + <span class="dh-desktop-only">添加仓库</span>
         </button>
-        <button type="button" class="dh-icon-btn" @click="searchModalOpen = true" title="搜索 (Ctrl+K)">
-          🔍 <span class="dh-desktop-only">搜索</span>
+        <button type="button" class="dh-icon-btn" @click="pickLocalDirectory" title="打开本地文件夹作为工作空间">
+          📁 <span class="dh-desktop-only">本地目录</span>
         </button>
-        <button type="button" class="dh-icon-btn primary" @click="shelfModalOpen = true" title="设置">
-          ⚙️ <span>设置</span>
+        <button type="button" class="dh-icon-btn" @click="settingsModalOpen = true" title="Token 与配置管理">
+          ⚙️ <span class="dh-desktop-only">设置</span>
         </button>
-        <button type="button" class="dh-icon-btn" @click="toggleTheme" :title="isDark ? '浅色' : '深色'">
+        <button type="button" class="dh-icon-btn" @click="toggleTheme" :title="isDark ? '切换浅色' : '切换深色'">
           {{ isDark ? '☀️' : '🌙' }}
         </button>
       </div>
     </header>
 
-    <!-- 移动端抽屉遮罩 -->
-    <div v-if="mobileDrawerOpen && viewMode === 'book'" class="dh-drawer-mask dh-mobile-only" @click="mobileDrawerOpen = false"></div>
+    <!-- 移动端左侧抽屉遮罩 -->
+    <div v-if="mobileWsOpen" class="dh-drawer-mask dh-mobile-only" @click="mobileWsOpen = false"></div>
 
-    <!-- 书架门面首页 -->
-    <section v-if="viewMode === 'shelf'" class="dh-portal">
-      <div class="dh-portal-hero">
-        <h1 class="dh-portal-title" style="margin:0;">书架</h1>
-        <div class="dh-portal-stats">
-          <span class="dh-stat-pill">{{ sources.length }} 本</span>
-          <button type="button" class="dh-icon-btn primary" @click="shelfModalOpen = true">
-            + 添加
-          </button>
+    <!-- 主体两栏：左（工作空间列表） + 右（选中工作空间的书籍主页） -->
+    <div class="dh-home-shell">
+      <!-- 左侧工作空间栏（只列仓库/文件夹，绝不把 20 本书铺在左侧） -->
+      <aside class="dh-ws-sidebar" :class="{ open: mobileWsOpen }">
+        <div class="dh-ws-sidebar-head">
+          <span class="dh-ws-sidebar-title">工作空间</span>
+          <span class="dh-shelf-group-count">{{ workspaces.length }}</span>
         </div>
-      </div>
 
-      <div v-for="grp in groupedSources" :key="grp.label" class="dh-portal-section">
-        <div class="dh-portal-section-head">
-          <span class="dh-portal-section-title">{{ grp.label }}</span>
-          <span class="dh-shelf-group-count">{{ grp.items.length }}</span>
+        <div v-if="workspaces.length === 0" class="dh-ws-empty-hint">
+          还没有工作空间。<br />点击下方添加 GitHub 仓库或本地文件夹。
         </div>
-        <div class="dh-book-grid">
+
+        <nav class="dh-ws-list" aria-label="工作空间列表">
           <button
-            v-for="src in grp.items"
-            :key="src.id"
+            v-for="ws in workspaces"
+            :key="ws.id"
             type="button"
-            class="dh-book-card"
-            :class="src.accent || 'emerald'"
-            @click="switchSource(src.id)"
+            class="dh-ws-item"
+            :class="{ active: activeWorkspaceId === ws.id }"
+            @click="selectWorkspace(ws.id)"
           >
-            <div class="dh-book-card-top">
-              <span style="font-size:18px;">{{ src.isDemo ? '📘' : (src.isLocal ? '💻' : '🔒') }}</span>
-              <span class="dh-book-card-badge" :class="{ demo: src.isDemo || src.isLocal }">
-                {{ src.isDemo ? '样板' : (src.isLocal ? '本地' : '私有') }}
-              </span>
-            </div>
-            <div class="dh-book-card-title">{{ src.name }}</div>
-            <div class="dh-book-card-path">
-              {{ src.isDemo ? (src.subpath || 'demo') : (src.isLocal ? (src.subpath || src.repo) : (src.repo + (src.subpath ? '/' + src.subpath : ''))) }}
-            </div>
-            <div class="dh-book-card-foot">
-              <span>{{ src.id === activeSourceId ? '继续 →' : '打开 →' }}</span>
-              <span style="opacity:0.6;font-family:var(--vp-font-family-mono);font-size:11px;">{{ src.branch || 'main' }}</span>
-            </div>
+            <span class="dh-ws-item-icon">{{ wsIcon(ws) }}</span>
+            <span class="dh-ws-item-body">
+              <span class="dh-ws-item-name">{{ ws.name }}</span>
+              <span class="dh-ws-item-meta">{{ wsMetaLabel(ws) }}</span>
+            </span>
+            <span class="dh-ws-item-count">{{ (ws.books || []).length }}</span>
+          </button>
+        </nav>
+
+        <div class="dh-ws-sidebar-foot">
+          <button type="button" class="dh-icon-btn primary" style="width:100%;" @click="openAddWsModal">
+            + 添加仓库工作空间
+          </button>
+          <button type="button" class="dh-icon-btn" style="width:100%;" @click="pickLocalDirectory">
+            📁 打开本地文件夹
           </button>
         </div>
-      </div>
-    </section>
-
-    <!-- 主体三栏外壳（阅读某本书时展示） -->
-    <div v-else class="dh-shell">
-      <!-- 左侧章节导航（贴紧浏览器最左边缘，无重复切换仓/设置按钮） -->
-      <aside class="dh-sidebar" :class="{ open: mobileDrawerOpen }">
-        <div class="dh-sidebar-head">
-          <div class="dh-sidebar-group-label">{{ activeGroupLabel }}</div>
-          <div class="dh-sidebar-book-name">{{ activeSource ? activeSource.name : '未选择书籍' }}</div>
-        </div>
-
-        <div v-if="sidebarGroups.length === 0 && !loadingBook" style="padding:12px 10px;font-size:12.5px;color:var(--vp-c-text-3);line-height:1.6;">
-          暂无章节目录。请确认已配置 GitHub Token 且目标私有仓已推送。
-        </div>
-
-        <dh-sidebar-node
-          v-for="(group, gIdx) in sidebarGroups"
-          :key="gIdx"
-          :node="group"
-          :depth="0"
-          :current-route="currentRoute"
-          @select="loadChapter($event, '', false)"
-        ></dh-sidebar-node>
       </aside>
 
-      <!-- 中央正文区 -->
-      <main class="dh-main" @click="onArticleClick">
-        <div class="dh-article-wrap">
-          <!-- 加载提示 -->
-          <div v-if="loadingBook || loadingPage" class="ec-card" style="text-align:center;padding:28px 18px;">
-            <div class="ec-kicker">SYNCING FROM GITHUB API</div>
-            <div class="ec-card-title">正在读取 {{ bookTitle }} …</div>
-            <div class="ec-card-sub">命中本地 IndexedDB SHA 缓存的章节将离线直出</div>
-          </div>
-
-          <!-- 错误或未配置私有仓引导卡 -->
-          <div v-if="errorMessage && !loadingBook && !loadingPage" class="ec-card" style="border-color:var(--ec-border-strong);">
-            <div class="ec-kicker">PRIVATE REPOSITORY CONNECTION</div>
-            <div class="ec-card-title" style="font-size:16px;margin-bottom:6px;">
-              尚未连接到 {{ activeSource ? (activeSource.owner + '/' + activeSource.repo + (activeSource.subpath ? (' (' + activeSource.subpath + ')') : '')) : '任何书源' }}
-            </div>
-            <p style="font-size:13.5px;color:var(--vp-c-text-2);line-height:1.7;margin:8px 0 14px;">
-              {{ errorMessage }}
+      <!-- 右侧工作空间主页（展示当前工作空间内的全部书籍） -->
+      <main class="dh-home-main">
+        <!-- 无工作空间时的空状态 -->
+        <section v-if="!activeWorkspace" class="dh-empty-stage">
+          <div class="dh-empty-card">
+            <div class="ec-kicker">DOC HUB WORKSPACES</div>
+            <h1 class="dh-empty-title">先添加一个工作空间</h1>
+            <p class="dh-empty-desc">
+              每个工作空间对应一个 GitHub 仓库（或子目录）或本地文件夹。选中工作空间后，在此主页浏览全部书籍，点击任意书将在独立标签页打开纯净阅读器。
             </p>
-            <div style="display:flex;flex-wrap:wrap;gap:8px;">
-              <button type="button" class="dh-icon-btn primary" @click="shelfModalOpen = true">
-                ⚙️ 打开书架配置 Token / 仓库
+            <div class="dh-empty-actions">
+              <button type="button" class="dh-icon-btn primary" style="height:38px;padding:0 16px;" @click="openAddWsModal">
+                + 添加 GitHub 仓库
+              </button>
+              <button type="button" class="dh-icon-btn" style="height:38px;padding:0 16px;" @click="pickLocalDirectory">
+                📁 打开本地目录
+              </button>
+              <button type="button" class="dh-icon-btn" style="height:38px;padding:0 16px;" @click="settingsModalOpen = true">
+                ⚙️ 配置 Token / 导入
               </button>
             </div>
           </div>
+        </section>
 
-          <!-- VitePress layout: home 首页 Hero 与 Features 卡片 -->
-          <section v-if="!errorMessage && currentFrontmatter && currentFrontmatter.layout === 'home'" class="dh-hero">
-            <div v-if="currentFrontmatter.heroName" class="dh-hero-name">{{ currentFrontmatter.heroName }}</div>
-            <div v-if="currentFrontmatter.heroText" class="dh-hero-text">{{ currentFrontmatter.heroText }}</div>
-            <div v-if="currentFrontmatter.heroTagline" class="dh-hero-tagline">{{ currentFrontmatter.heroTagline }}</div>
-            <div v-if="currentFrontmatter.actions && currentFrontmatter.actions.length" class="dh-hero-actions">
+        <!-- 选中工作空间后的主页 -->
+        <section v-else class="dh-home-content">
+          <div class="dh-home-head">
+            <div class="dh-home-head-info">
+              <div class="dh-home-kicker-row">
+                <span class="dh-book-card-badge" :class="{ demo: activeWorkspace.kind !== 'github' }">
+                  {{ wsKindLabel(activeWorkspace) }}
+                </span>
+                <span class="dh-home-path">{{ wsFullPath(activeWorkspace) }}</span>
+              </div>
+              <h1 class="dh-home-title">{{ activeWorkspace.name }}</h1>
+            </div>
+
+            <div class="dh-home-head-actions">
               <button
-                v-for="(act, aIdx) in currentFrontmatter.actions"
-                :key="aIdx"
+                type="button"
+                class="dh-icon-btn primary"
+                :disabled="scanningWsId === activeWorkspace.id"
+                @click="rescanActiveWorkspace"
+                title="重新扫描该工作空间下的全部书籍"
+              >
+                {{ scanningWsId === activeWorkspace.id ? '扫描中…' : '↻ 扫描书籍' }}
+              </button>
+              <button
+                v-if="activeWorkspace.kind !== 'local-server'"
                 type="button"
                 class="dh-icon-btn"
-                :class="{ primary: act.theme === 'brand' }"
-                style="height:38px;padding:0 15px;font-size:13.5px;"
-                @click="navigateToRoute(act.link)"
+                @click="showManualBookForm = !showManualBookForm"
               >
-                {{ act.text }}
+                + 手动添书
+              </button>
+              <button
+                v-if="activeWorkspace.kind !== 'local-server'"
+                type="button"
+                class="dh-icon-btn"
+                :class="{ danger: pendingDeleteWsId === activeWorkspace.id }"
+                @click="requestRemoveWorkspace(activeWorkspace.id)"
+              >
+                {{ pendingDeleteWsId === activeWorkspace.id ? '确认移除?' : '移除空间' }}
               </button>
             </div>
-            <div v-if="currentFrontmatter.features && currentFrontmatter.features.length" class="dh-features-grid">
-              <div v-for="(feat, fIdx) in currentFrontmatter.features" :key="fIdx" class="dh-feature-card">
-                <div style="font-size:20px;">{{ feat.icon }}</div>
-                <div class="dh-feature-title">{{ feat.title }}</div>
-                <div class="dh-feature-details">{{ feat.details }}</div>
+          </div>
+
+          <!-- 可选内联表单：往当前工作空间手动补一本书 -->
+          <div v-if="showManualBookForm && activeWorkspace.kind !== 'local-server'" class="ec-card dh-inline-panel">
+            <div class="dh-inline-panel-head">
+              <span style="font-size:13px;font-weight:700;">向「{{ activeWorkspace.name }}」手动添加一本书</span>
+              <button type="button" class="dh-icon-btn" style="height:26px;font-size:11.5px;" @click="showManualBookForm = false">收起</button>
+            </div>
+            <div class="dh-form-grid">
+              <div>
+                <label class="dh-field-label">书名</label>
+                <input type="text" class="dh-input" v-model="manualBookForm.name" placeholder="如：渲染架构专栏" />
+              </div>
+              <div>
+                <label class="dh-field-label">子路径 (Subpath，留空表示仓库根目录)</label>
+                <input type="text" class="dh-input" v-model="manualBookForm.subpath" placeholder="如：docs/rendering" />
+              </div>
+              <div>
+                <label class="dh-field-label">主题配色</label>
+                <select class="dh-input" v-model="manualBookForm.accent">
+                  <option value="emerald">Emerald</option>
+                  <option value="cobalt">Cobalt</option>
+                  <option value="amber">Amber</option>
+                  <option value="violet">Violet</option>
+                </select>
               </div>
             </div>
-          </section>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+              <button type="button" class="dh-icon-btn" @click="showManualBookForm = false">取消</button>
+              <button type="button" class="dh-icon-btn primary" @click="addManualBookToWorkspace">确认添加</button>
+            </div>
+          </div>
 
-          <!-- 动态编译后的 Markdown + 交互式 Vue 组件挂载容器 -->
-          <article id="dh-article-mount"></article>
+          <!-- 搜索与数量统计工具条 -->
+          <div class="dh-home-toolbar">
+            <div class="dh-home-search-wrap">
+              <span class="dh-home-search-icon">🔍</span>
+              <input
+                type="text"
+                class="dh-input dh-home-search"
+                v-model="bookFilterQuery"
+                placeholder="筛选本工作空间内的书籍（按书名或路径）…"
+              />
+              <button
+                v-if="bookFilterQuery"
+                type="button"
+                class="dh-search-clear"
+                @click="bookFilterQuery = ''"
+                aria-label="清空搜索"
+              >✕</button>
+            </div>
+            <div class="dh-home-count-note">
+              <span v-if="bookFilterQuery.trim()">匹配 {{ filteredBooks.length }} / {{ (activeWorkspace.books || []).length }} 本书</span>
+              <span v-else>共 {{ (activeWorkspace.books || []).length }} 本书 · 点击在独立网页阅读</span>
+            </div>
+          </div>
 
-          <!-- 章节底栏：上一章 / 下一章 -->
-          <footer v-if="!errorMessage && (prevNext.prev || prevNext.next)" class="dh-doc-footer">
-            <button v-if="prevNext.prev" type="button" class="dh-pager-btn" @click="loadChapter(prevNext.prev.link, '', false)">
-              <span class="dh-pager-desc">← 上一章 · {{ prevNext.prev.group }}</span>
-              <span class="dh-pager-title">{{ prevNext.prev.text }}</span>
-            </button>
-            <div v-else></div>
+          <!-- 书籍卡片网格 -->
+          <div v-if="filteredBooks.length === 0" class="ec-card" style="text-align:center;padding:34px 18px;">
+            <div class="ec-card-title" style="margin-bottom:6px;">
+              {{ (activeWorkspace.books || []).length === 0 ? '该工作空间暂未发现书籍' : '没有匹配的书籍' }}
+            </div>
+            <div class="ec-card-sub">
+              {{ (activeWorkspace.books || []).length === 0 ? '点击右上角「↻ 扫描书籍」自动发现子目录，或点「+ 手动添书」。' : '换个关键词试试，或清空筛选框。' }}
+            </div>
+          </div>
 
-            <button v-if="prevNext.next" type="button" class="dh-pager-btn next" @click="loadChapter(prevNext.next.link, '', false)">
-              <span class="dh-pager-desc">下一章 · {{ prevNext.next.group }} →</span>
-              <span class="dh-pager-title">{{ prevNext.next.text }}</span>
-            </button>
-          </footer>
-        </div>
+          <div v-else class="dh-book-grid">
+            <div
+              v-for="book in filteredBooks"
+              :key="book.id"
+              class="dh-book-card-wrap"
+              :class="{ removable: activeWorkspace.kind !== 'local-server' }"
+            >
+              <a
+                class="dh-book-card"
+                :class="book.accent || activeWorkspace.accent || 'emerald'"
+                :href="getBookUrl(activeWorkspace, book)"
+                :target="getBookWindowName(activeWorkspace, book)"
+                rel="opener"
+              >
+                <div class="dh-book-card-top">
+                  <span class="dh-accent-dot" :class="book.accent || activeWorkspace.accent || 'emerald'"></span>
+                  <span class="dh-book-card-open-tag">新标签页 ↗</span>
+                </div>
+                <div class="dh-book-card-title">{{ book.name }}</div>
+                <div class="dh-book-card-path">
+                  {{ book.subpath ? ('/' + book.subpath) : '/ (根目录)' }}
+                </div>
+                <div class="dh-book-card-foot">
+                  <span class="dh-book-card-resume">{{ bookProgressHint(book.id) }}</span>
+                  <span class="dh-book-card-arrow">阅读 →</span>
+                </div>
+              </a>
+
+              <button
+                v-if="activeWorkspace.kind !== 'local-server'"
+                type="button"
+                class="dh-book-card-del"
+                :class="{ armed: pendingDeleteBookId === book.id }"
+                :title="pendingDeleteBookId === book.id ? '再次点击确认移除' : '从本工作空间移除此书'"
+                @click.stop.prevent="requestRemoveBook(book.id)"
+              >
+                {{ pendingDeleteBookId === book.id ? '确认?' : '✕' }}
+              </button>
+            </div>
+          </div>
+        </section>
       </main>
-
-      <!-- 右侧单行本页大纲 -->
-      <aside class="dh-aside">
-        <div class="dh-outline-title">本页目录</div>
-        <div v-if="currentOutline.length === 0" style="font-size:12px;color:var(--vp-c-text-3);">
-          本页无二级小节
-        </div>
-        <a
-          v-for="h in currentOutline"
-          :key="h.slug"
-          :href="'#' + h.slug"
-          class="dh-outline-link"
-          :class="['level-' + h.level, { active: activeHeadingSlug === h.slug }]"
-          @click.prevent="scrollToAnchor(h.slug)"
-        >
-          {{ h.title }}
-        </a>
-      </aside>
     </div>
 
-    <!-- 弹窗 1：多仓库书架与 GitHub 密钥管理 (localStorage) -->
-    <div v-if="shelfModalOpen" class="dh-modal-backdrop" @click.self="shelfModalOpen = false">
+    <!-- 弹窗 1：添加 GitHub 仓库工作空间 -->
+    <div v-if="addWsModalOpen" class="dh-modal-backdrop" @click.self="addWsModalOpen = false">
       <div class="dh-modal">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
-          <div style="font-size:16px;font-weight:750;">设置</div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <button type="button" class="dh-icon-btn primary" @click="syncCurrentBook">
-              ↻ 同步
-            </button>
-            <button type="button" class="dh-icon-btn" @click="shelfModalOpen = false">✕</button>
+        <div class="dh-modal-head">
+          <div style="font-size:16px;font-weight:750;">添加 GitHub 仓库工作空间</div>
+          <button type="button" class="dh-icon-btn" @click="addWsModalOpen = false">✕</button>
+        </div>
+
+        <p class="dh-modal-hint">
+          一个仓库（或其指定子目录，如 <code>docs</code>）作为一个工作空间，添加后会自动扫描该目录下的全部书籍并收纳到工作空间主页。
+        </p>
+
+        <div class="dh-form-grid">
+          <div>
+            <label class="dh-field-label">Owner *</label>
+            <input type="text" class="dh-input" v-model="wsForm.owner" placeholder="owner" />
+          </div>
+          <div>
+            <label class="dh-field-label">Repo *</label>
+            <input type="text" class="dh-input" v-model="wsForm.repo" placeholder="repo-name" />
+          </div>
+          <div>
+            <label class="dh-field-label">Branch</label>
+            <input type="text" class="dh-input" v-model="wsForm.branch" placeholder="main" />
+          </div>
+          <div>
+            <label class="dh-field-label">根子路径 (可选，如 docs)</label>
+            <input type="text" class="dh-input" v-model="wsForm.rootSubpath" placeholder="留空表示扫描整个仓库" />
+          </div>
+          <div>
+            <label class="dh-field-label">工作空间名称 (可选)</label>
+            <input type="text" class="dh-input" v-model="wsForm.name" placeholder="默认使用仓库名" />
+          </div>
+          <div>
+            <label class="dh-field-label">默认配色</label>
+            <select class="dh-input" v-model="wsForm.accent">
+              <option value="emerald">Emerald</option>
+              <option value="cobalt">Cobalt</option>
+              <option value="amber">Amber</option>
+              <option value="violet">Violet</option>
+            </select>
           </div>
         </div>
 
-        <!-- 1. GitHub Token -->
+        <div style="margin-top:10px;">
+          <label class="dh-field-label">仓库专属 Token (可选，留空默认使用全局 Token)</label>
+          <input type="password" class="dh-input" style="font-family:var(--vp-font-family-mono);" v-model="wsForm.token" placeholder="留空复用设置中的全局 GitHub Token" />
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:16px;">
+          <button type="button" class="dh-icon-btn" @click="addWsModalOpen = false">取消</button>
+          <button type="button" class="dh-icon-btn" :disabled="addingWorkspace" @click="addGithubWorkspace(false)">
+            直接按单书添加
+          </button>
+          <button type="button" class="dh-icon-btn primary" :disabled="addingWorkspace" @click="addGithubWorkspace(true)">
+            {{ addingWorkspace ? '扫描中…' : '+ 添加并扫描书籍' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 弹窗 2：全局设置（GitHub Token 与导入/导出） -->
+    <div v-if="settingsModalOpen" class="dh-modal-backdrop" @click.self="settingsModalOpen = false">
+      <div class="dh-modal">
+        <div class="dh-modal-head">
+          <div style="font-size:16px;font-weight:750;">设置</div>
+          <button type="button" class="dh-icon-btn" @click="settingsModalOpen = false">✕</button>
+        </div>
+
+        <!-- GitHub Token -->
         <div class="ec-card" style="margin:0 0 14px;padding:12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;">
-            <span style="font-size:13px;font-weight:700;">GitHub Token</span>
-            <button v-if="hasSiblingToken" type="button" class="dh-icon-btn primary" style="height:26px;font-size:11.5px;" @click="reuseIdeaPoolToken">
+            <span style="font-size:13px;font-weight:700;">全局 GitHub Token</span>
+            <button v-if="hasSiblingToken" type="button" class="dh-icon-btn primary" style="height:26px;font-size:11.5px;" @click="reuseSiblingToken">
               复用同源 Token
             </button>
           </div>
@@ -341,190 +366,32 @@
           </div>
         </div>
 
-        <!-- 2. 书架列表 -->
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span style="font-size:13px;font-weight:700;">已添加</span>
-          <div style="display:flex;gap:6px;">
-            <button type="button" class="dh-icon-btn" style="height:26px;font-size:11.5px;" @click="exportShelfConfig">导出</button>
-            <button type="button" class="dh-icon-btn" style="height:26px;font-size:11.5px;" @click="showImportBox = !showImportBox">导入</button>
-            <button type="button" class="dh-icon-btn" style="height:26px;font-size:11.5px;" @click="resetDefaultShelf">重置</button>
-          </div>
-        </div>
-
-        <div v-if="showImportBox" style="margin-bottom:12px;">
-          <textarea
-            v-model="importExportJson"
-            rows="4"
-            class="dh-input"
-            style="height:auto;padding:8px 10px;font-family:var(--vp-font-family-mono);font-size:11.5px;"
-            placeholder="在此粘贴导出的书架 JSON 数组..."
-          ></textarea>
-          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
-            <button type="button" class="dh-icon-btn" @click="showImportBox = false">取消</button>
-            <button type="button" class="dh-icon-btn primary" @click="importShelfConfig">确认覆盖导入</button>
-          </div>
-        </div>
-
-        <div style="margin-bottom:18px;">
-          <div v-for="grp in groupedSources" :key="grp.label" class="dh-shelf-group">
-            <div class="dh-shelf-group-head">
-              <span>{{ grp.label }}</span>
-              <span class="dh-shelf-group-count">{{ grp.items.length }}</span>
-            </div>
-            <div
-              v-for="src in grp.items"
-              :key="src.id"
-              class="dh-shelf-row"
-              :class="{ active: src.id === activeSourceId }"
-            >
-              <div style="min-width:0;flex:1;cursor:pointer;" @click="switchSource(src.id)">
-                <div style="font-size:13.5px;font-weight:650;display:flex;align-items:center;gap:6px;">
-                  <span>{{ src.isDemo ? '📘' : '🔒' }}</span>
-                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ src.name }}</span>
-                </div>
-                <div style="font-size:11.5px;color:var(--vp-c-text-3);font-family:var(--vp-font-family-mono);margin-top:2px;">
-                  {{ src.isDemo ? '内置公开样板 · 无需网络或密钥' : (src.owner + '/' + src.repo + '@' + (src.branch || 'main') + (src.subpath ? ' · /' + src.subpath : ' · 根目录')) }}
-                </div>
-              </div>
-              <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                <button type="button" class="dh-icon-btn primary" style="height:30px;font-size:12px;" @click="switchSource(src.id)">
-                  {{ src.id === activeSourceId ? '当前阅读' : '打开' }}
-                </button>
-                <button
-                  v-if="sources.length > 1"
-                  type="button"
-                  class="dh-icon-btn"
-                  style="height:30px;font-size:12px;"
-                  :style="pendingDeleteId === src.id ? 'border-color:var(--ec-bad);color:var(--ec-bad);' : ''"
-                  @click="requestRemoveSource(src.id)"
-                >
-                  {{ pendingDeleteId === src.id ? '确认移除?' : '移除' }}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3. 添加 -->
+        <!-- 配置导出 / 导入 -->
         <div class="ec-card" style="margin:0;padding:12px;">
-          <div style="font-size:13px;font-weight:700;margin-bottom:10px;">
-            添加仓库 / 书
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <span style="font-size:13px;font-weight:700;">工作空间配置同步</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="dh-icon-btn" style="height:28px;font-size:12px;" @click="exportConfig">导出 JSON</button>
+              <button type="button" class="dh-icon-btn" style="height:28px;font-size:12px;" @click="showImportBox = !showImportBox">导入 JSON</button>
+            </div>
           </div>
-          <div class="dh-form-grid">
-            <div>
-              <label class="dh-field-label">Owner</label>
-              <input type="text" class="dh-input" v-model="newRepoForm.owner" placeholder="owner" />
-            </div>
-            <div>
-              <label class="dh-field-label">Repo</label>
-              <input type="text" class="dh-input" v-model="newRepoForm.repo" placeholder="repo-name" />
-            </div>
-            <div>
-              <label class="dh-field-label">分类</label>
-              <input type="text" class="dh-input" v-model="newRepoForm.group" placeholder="可选" />
-            </div>
-            <div>
-              <label class="dh-field-label">Subpath</label>
-              <input type="text" class="dh-input" v-model="newRepoForm.subpath" placeholder="如 docs/107" />
-            </div>
-            <div>
-              <label class="dh-field-label">名称</label>
-              <input type="text" class="dh-input" v-model="newRepoForm.name" placeholder="可选" />
-            </div>
-            <div>
-              <label class="dh-field-label">Branch</label>
-              <input type="text" class="dh-input" v-model="newRepoForm.branch" placeholder="main" />
-            </div>
-            <div>
-              <label class="dh-field-label">配色</label>
-              <select class="dh-input" v-model="newRepoForm.accent">
-                <option value="cobalt">Cobalt</option>
-                <option value="emerald">Emerald</option>
-                <option value="amber">Amber</option>
-                <option value="violet">Violet</option>
-              </select>
-            </div>
+          <div style="font-size:12px;color:var(--vp-c-text-3);line-height:1.6;">
+            导出内容不含 Token；导入同时支持新版工作空间 JSON 与旧版书架 JSON 自动迁移。
           </div>
 
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
-            <button type="button" class="dh-icon-btn primary" @click="addRepoSource">
-              + 添加
-            </button>
-            <button type="button" class="dh-icon-btn" :disabled="scanningVault" @click="autoScanRepoBooks">
-              {{ scanningVault ? '扫描中…' : '扫描目录' }}
-            </button>
-            <button type="button" class="dh-icon-btn" @click="pickLocalDirectory">
-              + 本地目录
-            </button>
+          <div v-if="showImportBox" style="margin-top:10px;">
+            <textarea
+              v-model="importExportJson"
+              rows="5"
+              class="dh-input"
+              style="height:auto;padding:8px 10px;font-family:var(--vp-font-family-mono);font-size:11.5px;"
+              placeholder="粘贴导出的工作空间 JSON（或旧版书架数组）..."
+            ></textarea>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+              <button type="button" class="dh-icon-btn" @click="showImportBox = false">取消</button>
+              <button type="button" class="dh-icon-btn primary" @click="importConfig">确认导入</button>
+            </div>
           </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 弹窗 2：当前书籍章节快速检索 (Ctrl+K) -->
-    <div v-if="searchModalOpen" class="dh-modal-backdrop" @click.self="searchModalOpen = false">
-      <div class="dh-modal" style="max-width:540px;">
-        <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
-          <input
-            type="text"
-            class="dh-input"
-            v-model="searchQuery"
-            placeholder="输入章节名、模块或关键字快速跳转…"
-            autofocus
-          />
-          <button type="button" class="dh-icon-btn" @click="searchModalOpen = false">关闭</button>
-        </div>
-        <div style="max-height:55vh;overflow-y:auto;">
-          <div v-if="filteredChapters.length === 0" style="padding:18px;text-align:center;font-size:13px;color:var(--vp-c-text-3);">
-            未找到匹配章节
-          </div>
-          <button
-            v-for="ch in filteredChapters"
-            :key="ch.link"
-            type="button"
-            class="dh-nav-item"
-            style="padding:9px 12px;border:1px solid var(--vp-c-divider);margin-bottom:6px;"
-            @click="searchModalOpen = false; loadChapter(ch.link, '', false)"
-          >
-            <div style="font-size:11px;color:var(--vp-c-text-3);">{{ ch.group }}</div>
-            <div style="font-size:13.5px;font-weight:600;color:var(--vp-c-text-1);margin-top:2px;">{{ ch.text }}</div>
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 底部悬浮听书控制栏 -->
-    <div v-if="ttsBarOpen" class="dh-tts-bar">
-      <div class="dh-tts-top">
-        <span class="dh-tts-badge">
-          {{ ttsMode === 'repo-audio' ? '🎧 离线音频' : '🗣️ 实时朗读' }}
-        </span>
-        <div class="dh-tts-subtitle" :title="ttsCurrentLine">
-          {{ ttsCurrentLine }}
-        </div>
-        <button type="button" class="dh-icon-btn" style="height:26px;padding:0 8px;font-size:11.5px;" @click="toggleTtsBar">
-          ✕
-        </button>
-      </div>
-      <div class="dh-tts-controls">
-        <div class="dh-tts-btn-group">
-          <button type="button" class="dh-icon-btn" style="height:30px;" @click="ttsStep(-1)">
-            {{ ttsMode === 'repo-audio' ? '⏪ -15s' : '⏮ 上一句' }}
-          </button>
-          <button type="button" class="dh-icon-btn primary" style="height:30px;padding:0 14px;" @click="toggleTtsPlay">
-            {{ ttsPlaying ? '⏸ 暂停' : '▶ 播放' }}
-          </button>
-          <button type="button" class="dh-icon-btn" style="height:30px;" @click="ttsStep(1)">
-            {{ ttsMode === 'repo-audio' ? '+15s ⏩' : '下一句 ⏭' }}
-          </button>
-        </div>
-        <div class="dh-tts-btn-group">
-          <button type="button" class="dh-icon-btn" style="height:30px;font-family:var(--vp-font-family-mono);" @click="cycleTtsRate">
-            {{ ttsRate }}x
-          </button>
-          <button type="button" class="dh-icon-btn" :class="{ primary: ttsAutoNext }" style="height:30px;" @click="ttsAutoNext = !ttsAutoNext">
-            {{ ttsAutoNext ? '🔁 连播下一章' : '单章播完即停' }}
-          </button>
         </div>
       </div>
     </div>
@@ -535,19 +402,11 @@
     </div>
   </div>
 
-  <!-- 运行时依赖：Vue 3 (含运行时模板编译器) + vue3-sfc-loader + TypeScript + markdown-it + highlight.js -->
+  <!-- 主页轻量依赖：仅 Vue 3 + 共享数据层（不加载 Markdown / TypeScript / KaTeX / 高亮 / 听书） -->
   <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/typescript@5.6.3/lib/typescript.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/vue3-sfc-loader@0.9.5/dist/vue3-sfc-loader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/languages/csharp.min.js"></script>
-
   <script src="./js/github.js"></script>
   <script src="./js/parser.js"></script>
-  <script src="./js/demo.js"></script>
-  <script src="./js/tts.js"></script>
+  <script src="./js/store.js"></script>
   <script>
     (function () {
       if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('.googleusercontent.com')) {
@@ -555,6 +414,6 @@
       }
     })();
   </script>
-  <script src="./js/app.js"></script>
+  <script src="./js/home.js"></script>
 </body>
 </html>

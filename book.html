@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0c0e" />
+  <title>阅读 · Doc Hub</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="./styles/hub.css" />
+  <style>
+    [v-cloak] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="dh-boot-fallback" class="dh-boot-fallback">
+    正在启动 Doc Hub 阅读引擎…
+  </div>
+
+  <div id="app" v-cloak :data-accent="bookAccent">
+    <!-- 顶部阅读进度条 -->
+    <div class="dh-progress-track">
+      <div class="dh-progress-bar" :style="{ width: scrollProgress + '%' }"></div>
+    </div>
+
+    <!-- 顶部极简阅读导航栏（无 20 本书下拉框，提供「主页」入口复用工作空间主页标签） -->
+    <header class="dh-topbar">
+      <div class="dh-brand-cluster">
+        <button type="button" class="dh-icon-btn dh-mobile-only" @click="mobileDrawerOpen = !mobileDrawerOpen" aria-label="打开章节目录">
+          ☰ 目录
+        </button>
+
+        <a
+          :href="homeUrl"
+          :target="homeWindowName"
+          rel="opener"
+          class="dh-home-btn"
+          title="返回或切换到该工作空间的主页（查看该空间全部书籍）"
+        >
+          <span>🏠</span>
+          <span>主页</span>
+        </a>
+
+        <template v-if="activeWorkspace">
+          <span class="dh-crumb-sep dh-desktop-only">/</span>
+          <a
+            :href="homeUrl"
+            :target="homeWindowName"
+            rel="opener"
+            class="dh-crumb-ws dh-desktop-only"
+            :title="'查看工作空间「' + activeWorkspace.name + '」的全部书籍'"
+          >{{ activeWorkspace.name }}</a>
+        </template>
+
+        <template v-if="activeBook">
+          <span class="dh-crumb-sep">/</span>
+          <span class="dh-crumb-book" :title="displayBookName">
+            <span class="dh-accent-dot" :class="bookAccent"></span>
+            <span class="dh-crumb-book-text">{{ displayBookName }}</span>
+          </span>
+        </template>
+      </div>
+
+      <div class="dh-actions">
+        <button
+          v-if="activeBook"
+          type="button"
+          class="dh-icon-btn"
+          :class="{ primary: ttsBarOpen || hasRepoAudio }"
+          @click="toggleTtsBar"
+          title="听书"
+        >
+          🎧 <span class="dh-desktop-only">听书</span>
+        </button>
+        <button
+          v-if="activeBook"
+          type="button"
+          class="dh-icon-btn"
+          @click="searchModalOpen = true"
+          title="搜索本书章节 (Ctrl+K)"
+        >
+          🔍 <span class="dh-desktop-only">搜索</span>
+        </button>
+        <button
+          v-if="activeBook"
+          type="button"
+          class="dh-icon-btn"
+          :disabled="loadingBook"
+          @click="syncCurrentBook"
+          title="强制拉取本书最新目录与章节"
+        >
+          ↻ <span class="dh-desktop-only">同步</span>
+        </button>
+        <button type="button" class="dh-icon-btn" @click="tokenModalOpen = true" title="GitHub Token 设置">
+          ⚙️
+        </button>
+        <button type="button" class="dh-icon-btn" @click="toggleTheme" :title="isDark ? '切换浅色' : '切换深色'">
+          {{ isDark ? '☀️' : '🌙' }}
+        </button>
+      </div>
+    </header>
+
+    <!-- 移动端抽屉遮罩 -->
+    <div v-if="mobileDrawerOpen" class="dh-drawer-mask dh-mobile-only" @click="mobileDrawerOpen = false"></div>
+
+    <!-- 主体三栏外壳（100% 专注当前这一本书） -->
+    <div class="dh-shell">
+      <!-- 左侧边栏：只显示当前这本书的章节目录 -->
+      <aside class="dh-sidebar" :class="{ open: mobileDrawerOpen }">
+        <div class="dh-sidebar-head">
+          <a v-if="activeWorkspace" :href="homeUrl" :target="homeWindowName" rel="opener" class="dh-sidebar-group-link">
+            ← {{ activeWorkspace.name }}
+          </a>
+          <div class="dh-sidebar-book-name">{{ displayBookName }}</div>
+        </div>
+
+        <div v-if="sidebarGroups.length === 0 && !loadingBook && !needsFsPermission" style="padding:12px 10px;font-size:12.5px;color:var(--vp-c-text-3);line-height:1.6;">
+          暂无章节目录。请确认书籍路径有效且已具备访问权限。
+        </div>
+
+        <dh-sidebar-node
+          v-for="(group, gIdx) in sidebarGroups"
+          :key="gIdx"
+          :node="group"
+          :depth="0"
+          :current-route="currentRoute"
+          @select="loadChapter($event, '', false)"
+        ></dh-sidebar-node>
+      </aside>
+
+      <!-- 中央正文区 -->
+      <main class="dh-main" @click="onArticleClick">
+        <div class="dh-article-wrap">
+          <!-- 未定位到目标书 -->
+          <div v-if="bookNotFound && !loadingBook" class="ec-card" style="border-color:var(--ec-border-strong);padding:26px 20px;">
+            <div class="ec-kicker">BOOK NOT FOUND</div>
+            <div class="ec-card-title" style="font-size:16px;margin-bottom:6px;">未找到指定的书籍</div>
+            <p style="font-size:13.5px;color:var(--vp-c-text-2);line-height:1.7;margin:8px 0 16px;">
+              该链接指向的工作空间或书籍不存在，或尚未在当前浏览器中挂载。请从工作空间主页重新选择书籍打开。
+            </p>
+            <a :href="homeUrl" :target="homeWindowName" rel="opener" class="dh-icon-btn primary" style="text-decoration:none;display:inline-flex;">
+              🏠 打开工作空间主页
+            </a>
+          </div>
+
+          <!-- 浏览器本地目录跨标签授权引导卡 -->
+          <div v-else-if="needsFsPermission && !loadingBook" class="ec-card" style="border-color:var(--ec-border-strong);padding:26px 20px;">
+            <div class="ec-kicker">LOCAL FOLDER PERMISSION</div>
+            <div class="ec-card-title" style="font-size:16px;margin-bottom:6px;">需要授权读取本地目录「{{ activeWorkspace ? activeWorkspace.name : '' }}」</div>
+            <p style="font-size:13.5px;color:var(--vp-c-text-2);line-height:1.7;margin:8px 0 16px;">
+              浏览器安全策略要求在新打开的标签页中通过一次点击确认本地文件夹读权限，授权后将立即加载本书章节。
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" class="dh-icon-btn primary" style="height:36px;padding:0 14px;" @click="grantFsPermissionAndLoad">
+                🔓 授权并读取本书
+              </button>
+              <a :href="homeUrl" :target="homeWindowName" rel="opener" class="dh-icon-btn" style="height:36px;padding:0 14px;text-decoration:none;">
+                🏠 返回工作空间主页
+              </a>
+            </div>
+          </div>
+
+          <!-- 加载提示 -->
+          <div v-else-if="loadingBook || loadingPage" class="ec-card" style="text-align:center;padding:28px 18px;">
+            <div class="ec-kicker">LOADING BOOK</div>
+            <div class="ec-card-title">正在读取 {{ displayBookName }} …</div>
+            <div class="ec-card-sub">命中本地 IndexedDB SHA 缓存的章节将离线直出</div>
+          </div>
+
+          <!-- 错误提示卡 -->
+          <div v-else-if="errorMessage" class="ec-card" style="border-color:var(--ec-border-strong);">
+            <div class="ec-kicker">READER CONNECTION</div>
+            <div class="ec-card-title" style="font-size:16px;margin-bottom:6px;">
+              无法读取 {{ activeWorkspace ? (activeWorkspace.name + ' / ' + displayBookName) : displayBookName }}
+            </div>
+            <p style="font-size:13.5px;color:var(--vp-c-text-2);line-height:1.7;margin:8px 0 14px;">
+              {{ errorMessage }}
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" class="dh-icon-btn primary" @click="tokenModalOpen = true">
+                ⚙️ 配置 GitHub Token
+              </button>
+              <button type="button" class="dh-icon-btn" @click="syncCurrentBook">
+                ↻ 重试
+              </button>
+              <a :href="homeUrl" :target="homeWindowName" rel="opener" class="dh-icon-btn" style="text-decoration:none;">
+                🏠 返回主页
+              </a>
+            </div>
+          </div>
+
+          <!-- VitePress layout: home 首页 Hero 与 Features 卡片 -->
+          <section v-if="!bookNotFound && !needsFsPermission && !errorMessage && currentFrontmatter && currentFrontmatter.layout === 'home'" class="dh-hero">
+            <div v-if="currentFrontmatter.heroName" class="dh-hero-name">{{ currentFrontmatter.heroName }}</div>
+            <div v-if="currentFrontmatter.heroText" class="dh-hero-text">{{ currentFrontmatter.heroText }}</div>
+            <div v-if="currentFrontmatter.heroTagline" class="dh-hero-tagline">{{ currentFrontmatter.heroTagline }}</div>
+            <div v-if="currentFrontmatter.actions && currentFrontmatter.actions.length" class="dh-hero-actions">
+              <button
+                v-for="(act, aIdx) in currentFrontmatter.actions"
+                :key="aIdx"
+                type="button"
+                class="dh-icon-btn"
+                :class="{ primary: act.theme === 'brand' }"
+                style="height:38px;padding:0 15px;font-size:13.5px;"
+                @click="navigateToRoute(act.link)"
+              >
+                {{ act.text }}
+              </button>
+            </div>
+            <div v-if="currentFrontmatter.features && currentFrontmatter.features.length" class="dh-features-grid">
+              <div v-for="(feat, fIdx) in currentFrontmatter.features" :key="fIdx" class="dh-feature-card">
+                <div style="font-size:20px;">{{ feat.icon }}</div>
+                <div class="dh-feature-title">{{ feat.title }}</div>
+                <div class="dh-feature-details">{{ feat.details }}</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 动态编译后的 Markdown + 交互式 Vue 组件挂载容器 -->
+          <article id="dh-article-mount"></article>
+
+          <!-- 章节底栏：上一章 / 下一章 -->
+          <footer v-if="!bookNotFound && !needsFsPermission && !errorMessage && (prevNext.prev || prevNext.next)" class="dh-doc-footer">
+            <button v-if="prevNext.prev" type="button" class="dh-pager-btn" @click="loadChapter(prevNext.prev.link, '', false)">
+              <span class="dh-pager-desc">← 上一章 · {{ prevNext.prev.group }}</span>
+              <span class="dh-pager-title">{{ prevNext.prev.text }}</span>
+            </button>
+            <div v-else></div>
+
+            <button v-if="prevNext.next" type="button" class="dh-pager-btn next" @click="loadChapter(prevNext.next.link, '', false)">
+              <span class="dh-pager-desc">下一章 · {{ prevNext.next.group }} →</span>
+              <span class="dh-pager-title">{{ prevNext.next.text }}</span>
+            </button>
+          </footer>
+        </div>
+      </main>
+
+      <!-- 右侧本页大纲 -->
+      <aside class="dh-aside">
+        <div class="dh-outline-title">本页目录</div>
+        <div v-if="currentOutline.length === 0" style="font-size:12px;color:var(--vp-c-text-3);">
+          本页无二级小节
+        </div>
+        <a
+          v-for="h in currentOutline"
+          :key="h.slug"
+          :href="'#' + h.slug"
+          class="dh-outline-link"
+          :class="['level-' + h.level, { active: activeHeadingSlug === h.slug }]"
+          @click.prevent="scrollToAnchor(h.slug)"
+        >
+          {{ h.title }}
+        </a>
+      </aside>
+    </div>
+
+    <!-- 弹窗 1：当前书籍章节快速检索 (Ctrl+K) -->
+    <div v-if="searchModalOpen" class="dh-modal-backdrop" @click.self="searchModalOpen = false">
+      <div class="dh-modal" style="max-width:540px;">
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
+          <input
+            type="text"
+            class="dh-input"
+            v-model="searchQuery"
+            placeholder="输入章节名、模块或关键字快速跳转…"
+            autofocus
+          />
+          <button type="button" class="dh-icon-btn" @click="searchModalOpen = false">关闭</button>
+        </div>
+        <div style="max-height:55vh;overflow-y:auto;">
+          <div v-if="filteredChapters.length === 0" style="padding:18px;text-align:center;font-size:13px;color:var(--vp-c-text-3);">
+            未找到匹配章节
+          </div>
+          <button
+            v-for="ch in filteredChapters"
+            :key="ch.link"
+            type="button"
+            class="dh-nav-item"
+            style="padding:9px 12px;border:1px solid var(--vp-c-divider);margin-bottom:6px;"
+            @click="searchModalOpen = false; loadChapter(ch.link, '', false)"
+          >
+            <div style="font-size:11px;color:var(--vp-c-text-3);">{{ ch.group }}</div>
+            <div style="font-size:13.5px;font-weight:600;color:var(--vp-c-text-1);margin-top:2px;">{{ ch.text }}</div>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 弹窗 2：轻量 Token 设置（跨标签页同步生效） -->
+    <div v-if="tokenModalOpen" class="dh-modal-backdrop" @click.self="tokenModalOpen = false">
+      <div class="dh-modal" style="max-width:520px;">
+        <div class="dh-modal-head">
+          <div style="font-size:16px;font-weight:750;">阅读器设置</div>
+          <button type="button" class="dh-icon-btn" @click="tokenModalOpen = false">✕</button>
+        </div>
+
+        <div class="ec-card" style="margin:0 0 12px;padding:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;">
+            <span style="font-size:13px;font-weight:700;">全局 GitHub Token</span>
+            <button v-if="hasSiblingToken" type="button" class="dh-icon-btn primary" style="height:26px;font-size:11.5px;" @click="reuseSiblingToken">
+              复用同源 Token
+            </button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input
+              :type="showTokenPlain ? 'text' : 'password'"
+              class="dh-input"
+              style="flex:1 1 200px;font-family:var(--vp-font-family-mono);"
+              v-model="globalToken"
+              placeholder="github_pat_..."
+            />
+            <button type="button" class="dh-icon-btn" @click="showTokenPlain = !showTokenPlain">
+              {{ showTokenPlain ? '隐藏' : '显示' }}
+            </button>
+            <button type="button" class="dh-icon-btn primary" @click="saveGlobalToken">
+              保存并重载
+            </button>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;color:var(--vp-c-text-3);">
+          <span>管理工作空间与增删书籍请前往工作空间主页</span>
+          <a :href="homeUrl" :target="homeWindowName" rel="opener" class="dh-icon-btn" style="text-decoration:none;">
+            🏠 打开主页
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部悬浮听书控制栏 -->
+    <div v-if="ttsBarOpen" class="dh-tts-bar">
+      <div class="dh-tts-top">
+        <span class="dh-tts-badge">
+          {{ ttsMode === 'repo-audio' ? '🎧 离线音频' : '🗣️ 实时朗读' }}
+        </span>
+        <div class="dh-tts-subtitle" :title="ttsCurrentLine">
+          {{ ttsCurrentLine }}
+        </div>
+        <button type="button" class="dh-icon-btn" style="height:26px;padding:0 8px;font-size:11.5px;" @click="toggleTtsBar">
+          ✕
+        </button>
+      </div>
+      <div class="dh-tts-controls">
+        <div class="dh-tts-btn-group">
+          <button type="button" class="dh-icon-btn" style="height:30px;" @click="ttsStep(-1)">
+            {{ ttsMode === 'repo-audio' ? '⏪ -15s' : '⏮ 上一句' }}
+          </button>
+          <button type="button" class="dh-icon-btn primary" style="height:30px;padding:0 14px;" @click="toggleTtsPlay">
+            {{ ttsPlaying ? '⏸ 暂停' : '▶ 播放' }}
+          </button>
+          <button type="button" class="dh-icon-btn" style="height:30px;" @click="ttsStep(1)">
+            {{ ttsMode === 'repo-audio' ? '+15s ⏩' : '下一句 ⏭' }}
+          </button>
+        </div>
+        <div class="dh-tts-btn-group">
+          <button type="button" class="dh-icon-btn" style="height:30px;font-family:var(--vp-font-family-mono);" @click="cycleTtsRate">
+            {{ ttsRate }}x
+          </button>
+          <button type="button" class="dh-icon-btn" :class="{ primary: ttsAutoNext }" style="height:30px;" @click="ttsAutoNext = !ttsAutoNext">
+            {{ ttsAutoNext ? '🔁 连播下一章' : '单章播完即停' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 非阻塞 Toast 提示 -->
+    <div v-if="toastText" class="dh-toast" :class="toastTone">
+      {{ toastText }}
+    </div>
+  </div>
+
+  <!-- 阅读页运行时依赖：Vue 3 + vue3-sfc-loader + TypeScript + markdown-it + KaTeX + highlight.js -->
+  <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/typescript@5.6.3/lib/typescript.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vue3-sfc-loader@0.9.5/dist/vue3-sfc-loader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/languages/csharp.min.js"></script>
+
+  <script src="./js/github.js"></script>
+  <script src="./js/parser.js"></script>
+  <script src="./js/store.js"></script>
+  <script src="./js/tts.js"></script>
+  <script>
+    (function () {
+      if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('.googleusercontent.com')) {
+        navigator.serviceWorker.register('./sw.js').catch(function () {});
+      }
+    })();
+  </script>
+  <script src="./js/reader.js"></script>
+</body>
+</html>
