@@ -439,11 +439,14 @@
     var ignore = { 'node_modules': 1, '.git': 1, '_archive': 1, 'cache': 1, 'dist': 1 };
     for await (var entry of dirHandle.values()) {
       if (entry.name === '.DS_Store' || entry.name === 'Thumbs.db') continue;
+      if (entry.name.endsWith('~') && !/^docs~$/i.test(entry.name)) continue;
       var nextRel = curRel ? (curRel + '/' + entry.name) : entry.name;
       if (entry.kind === 'directory') {
         if (ignore[entry.name]) continue;
+        if (entry.name.charAt(0) === '.' && entry.name !== '.vitepress') continue;
         await walkDirHandle(entry, nextRel, out);
       } else if (entry.kind === 'file') {
+        if (entry.name.charAt(0) === '.') continue;
         if (!/\.(md|mts|ts|mjs|js|vue|css|json|mp3|wav|m4a|ogg|png|jpg|jpeg|webp|svg)$/i.test(entry.name)) continue;
         out.push({ path: nextRel, type: 'blob', sha: nextRel, handle: entry });
       }

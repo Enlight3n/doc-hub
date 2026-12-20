@@ -1361,7 +1361,7 @@
               if (n.type !== 'blob' || !/\.md$/i.test(n.path)) return;
               if (subPrefix && n.path.indexOf(subPrefix) !== 0) return;
               var rel = subPrefix ? n.path.slice(subPrefix.length) : n.path;
-              if (rel.indexOf('.vitepress/') === 0 || rel.indexOf('node_modules/') === 0 || rel.indexOf('_archive/') === 0) return;
+              if (Parser.isIgnoredPath ? Parser.isIgnoredPath(rel) : (rel.indexOf('.vitepress/') === 0 || rel.indexOf('node_modules/') === 0 || rel.indexOf('_archive/') === 0)) return;
               mdRelPaths.push(rel);
               var routeKey = Parser.normalizeRouteLink('/' + rel.replace(/\.md$/i, ''));
               bookMdMap[routeKey] = n;

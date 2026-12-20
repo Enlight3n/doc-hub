@@ -8,8 +8,29 @@
     return String(p || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   }
 
+  var IGNORED_DIR_NAMES = {
+    '.vitepress': 1, 'node_modules': 1, '_archive': 1, '_shared': 1,
+    '_audio': 1, 'tools': 1, 'scripts': 1, 'assets': 1, 'images': 1, 'public': 1, '.git': 1
+  };
+
+  /* Unity 风格路径忽略规则：任意段以 '.' 开头或以 '~' 结尾，或命中系统保留目录名 */
+  function isIgnoredSegment(seg) {
+    if (!seg) return false;
+    if (seg.charAt(0) === '.') return true;
+    if (seg.charAt(seg.length - 1) === '~') return true;
+    return Boolean(IGNORED_DIR_NAMES[seg]);
+  }
+
+  function isIgnoredPath(relPath) {
+    var parts = String(relPath || '').replace(/\\/g, '/').split('/');
+    for (var i = 0; i < parts.length; i++) {
+      if (isIgnoredSegment(parts[i])) return true;
+    }
+    return false;
+  }
+
   /* 扫描汇总仓或工程文档目录（支持可选 rootSubpath，例如 docs 或 Docs~），两级发现：
-   * 1) 所有含 .vitepress/config.* 的独立 VitePress 子书
+   * 1) 所有含 .vitepress/config.* 的独立 VitePress 子书（自动排除 rootSubpath 下 '.' 开头或 '~' 结尾的目录）
    * 2) 该目录下尚未被 VitePress 子书覆盖、且直接/间接含 .md 的子文件夹（每文件夹一本书） */
   function discoverSubBooksInTree(tree, owner, repo, branch, rootSubpath) {
     var discovered = [];
@@ -17,7 +38,6 @@
     var normRoot = normalizePath(rootSubpath);
     var rootPrefix = normRoot ? (normRoot + '/') : '';
     var defaultGroup = normRoot ? (repo + '/' + normRoot) : repo;
-    var ignoreDirs = { '.vitepress': 1, 'node_modules': 1, '_archive': 1, '_shared': 1, '_audio': 1, 'tools': 1, 'scripts': 1, 'assets': 1, 'images': 1, 'public': 1, '.git': 1 };
     var accentCycle = ['cobalt', 'emerald', 'amber', 'violet'];
 
     function pickAccent(name, idx) {
@@ -30,7 +50,10 @@
     var configFiles = tree.filter(function (n) {
       if (n.type !== 'blob') return false;
       if (rootPrefix && n.path.indexOf(rootPrefix) !== 0) return false;
-      return /(?:^|\/)\.vitepress\/config\.(?:mts|ts|mjs|js)$/.test(n.path);
+      if (!/(?:^|\/)\.vitepress\/config\.(?:mts|ts|mjs|js)$/.test(n.path)) return false;
+      var bookPrefix = n.path.replace(/\/?\.vitepress\/config\.(?:mts|ts|mjs|js)$/, '');
+      var relPrefix = rootPrefix ? bookPrefix.slice(rootPrefix.length) : bookPrefix;
+      return !isIgnoredPath(relPrefix);
     });
 
     configFiles.forEach(function (cf, idx) {
@@ -60,13 +83,14 @@
       });
       if (alreadyCovered) return;
       var rel = rootPrefix ? n.path.slice(rootPrefix.length) : n.path;
+      if (isIgnoredPath(rel)) return;
       var parts = rel.split('/');
       if (parts.length === 1) {
         hasRootMd = true;
         return;
       }
       var topDir = parts[0];
-      if (!topDir || ignoreDirs[topDir] || topDir.charAt(0) === '.') return;
+      if (!topDir) return;
       subFolderSet[topDir] = true;
     });
 
@@ -621,6 +645,8 @@
   root.DocHubParser = {
     normalizePath: normalizePath,
     normalizeRouteLink: normalizeRouteLink,
+    isIgnoredSegment: isIgnoredSegment,
+    isIgnoredPath: isIgnoredPath,
     discoverSubBooksInTree: discoverSubBooksInTree,
     parseVitePressConfig: parseVitePressConfig,
     extractFrontmatter: extractFrontmatter,

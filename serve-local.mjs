@@ -72,12 +72,15 @@ function walkTree(rootDir, curRel, out) {
   }
   for (const ent of entries) {
     if (ent.name === '.DS_Store' || ent.name === 'Thumbs.db') continue
+    if (ent.name.endsWith('~') && !/^docs~$/i.test(ent.name)) continue
     if (ent.isDirectory()) {
       if (IGNORE_DIRS.has(ent.name)) continue
+      if (ent.name.startsWith('.') && ent.name !== '.vitepress') continue
       if (curRel.endsWith('.vitepress') && (ent.name === 'cache' || ent.name === 'dist')) continue
       const nextRel = curRel ? `${curRel}/${ent.name}` : ent.name
       walkTree(rootDir, nextRel, out)
     } else if (ent.isFile()) {
+      if (ent.name.startsWith('.')) continue
       const relPath = (curRel ? `${curRel}/${ent.name}` : ent.name).replace(/\\/g, '/')
       if (!/\.(md|mts|ts|mjs|js|vue|css|json|mp3|wav|m4a|ogg|png|jpg|jpeg|webp|svg)$/i.test(ent.name)) continue
       const fullPath = path.join(rootDir, relPath)
