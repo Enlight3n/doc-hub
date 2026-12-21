@@ -6,7 +6,8 @@
   <meta name="theme-color" content="#0b0c0e" />
   <title>Doc Hub · 工作空间与书架主页</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles/hub.css" />
+  <link rel="stylesheet" href="./styles/base.css" />
+  <link rel="stylesheet" href="./styles/home.css" />
   <style>
     [v-cloak] { display: none !important; }
   </style>
@@ -20,33 +21,33 @@
     <!-- 顶部极简导航栏 -->
     <header class="dh-topbar">
       <div class="dh-brand-cluster">
-        <button type="button" class="dh-icon-btn dh-mobile-only" @click="mobileWsOpen = !mobileWsOpen" aria-label="展开工作空间列表">
-          ☰ 工作空间
+        <button type="button" class="dh-icon-btn dh-mobile-only dh-topbar-icon-btn" @click="mobileWsOpen = !mobileWsOpen" aria-label="展开工作空间列表" title="工作空间">
+          <span>☰</span><span class="dh-tablet-label">工作空间</span>
         </button>
 
         <a href="./index.html" class="dh-brand-link" title="Doc Hub 工作空间门户">
           <span>📚</span>
-          <span>Doc Hub</span>
+          <span class="dh-brand-label" :class="{ 'dh-compact-hide': Boolean(activeWorkspace) }">Doc Hub</span>
         </a>
 
         <template v-if="activeWorkspace">
-          <span class="dh-crumb-sep">/</span>
-          <span class="dh-crumb-current">{{ activeWorkspace.name }}</span>
-          <span class="dh-home-pill">主页</span>
+          <span class="dh-crumb-sep dh-desktop-only">/</span>
+          <span class="dh-crumb-current" :title="activeWorkspace.name">{{ activeWorkspace.name }}</span>
+          <span class="dh-home-pill dh-desktop-only">主页</span>
         </template>
       </div>
 
       <div class="dh-actions">
-        <button type="button" class="dh-icon-btn primary" @click="openAddWsModal" title="添加 GitHub 仓库工作空间">
+        <button type="button" class="dh-icon-btn primary dh-topbar-icon-btn" @click="openAddWsModal" title="添加 GitHub 仓库工作空间">
           + <span class="dh-desktop-only">添加仓库</span>
         </button>
-        <button type="button" class="dh-icon-btn" @click="pickLocalDirectory" title="打开本地文件夹作为工作空间">
+        <button type="button" class="dh-icon-btn dh-topbar-icon-btn" @click="pickLocalDirectory" title="打开本地文件夹作为工作空间">
           📁 <span class="dh-desktop-only">本地目录</span>
         </button>
-        <button type="button" class="dh-icon-btn" @click="settingsModalOpen = true" title="Token 与配置管理">
+        <button type="button" class="dh-icon-btn dh-topbar-icon-btn" @click="settingsModalOpen = true" title="Token 与配置管理">
           ⚙️ <span class="dh-desktop-only">设置</span>
         </button>
-        <button type="button" class="dh-icon-btn" @click="toggleTheme" :title="isDark ? '切换浅色' : '切换深色'">
+        <button type="button" class="dh-icon-btn dh-topbar-icon-btn" @click="toggleTheme" :title="isDark ? '切换浅色' : '切换深色'">
           {{ isDark ? '☀️' : '🌙' }}
         </button>
       </div>
@@ -404,9 +405,9 @@
 
   <!-- 主页轻量依赖：仅 Vue 3 + 共享数据层（不加载 Markdown / TypeScript / KaTeX / 高亮 / 听书） -->
   <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
-  <script src="./js/github.js"></script>
-  <script src="./js/parser.js"></script>
-  <script src="./js/store.js"></script>
+  <script src="./js/core/github.js"></script>
+  <script src="./js/core/parser.js"></script>
+  <script src="./js/core/store.js"></script>
   <script>
     (function () {
       if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('.googleusercontent.com')) {
