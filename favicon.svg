@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)"/>
+  <!-- 翻开的书本（左页 + 右页） -->
+  <path d="M12 19 C12 17.3 13.3 16 15 16 H25 C28.5 16 31 18.2 31 21.5 V47.5 C29.2 45.8 26.8 45 24 45 H15 C13.3 45 12 43.7 12 42 Z" fill="#ffffff"/>
+  <path d="M52 19 C52 17.3 50.7 16 49 16 H39 C35.5 16 33 18.2 33 21.5 V47.5 C34.8 45.8 37.2 45 40 45 H49 C50.7 45 52 43.7 52 42 Z" fill="#ffffff" fill-opacity="0.88"/>
+  <!-- 书页排版线 -->
+  <path d="M17.5 25 H26 M17.5 31.5 H26 M17.5 38 H23.5" stroke="#0369a1" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M38 25 H46.5 M38 31.5 H46.5 M38 38 H44" stroke="#0369a1" stroke-opacity="0.72" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

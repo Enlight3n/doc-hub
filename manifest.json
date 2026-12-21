@@ -8,9 +8,10 @@
   "theme_color": "#0d9373",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='26' fill='%230b0c0e'/%3E%3Crect x='24' y='22' width='80' height='84' rx='12' fill='%230d9373' fill-opacity='0.18' stroke='%2334d399' stroke-width='6'/%3E%3Cpath d='M44 48h40M44 66h40M44 84h24' stroke='%2334d399' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E",
-      "sizes": "128x128",
-      "type": "image/svg+xml"
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
     }
   ]
 }
