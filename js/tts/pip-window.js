@@ -85,7 +85,10 @@
       if (!pipWin || pipWin.closed) return;
       try {
         pipWin.document.body.classList.toggle('dh-pip-expanded', Boolean(expanded));
-        pipWin.resizeTo(520, expanded ? 400 : 92);
+        var chromeH = Math.max(0, (pipWin.outerHeight || 0) - (pipWin.innerHeight || 0));
+        var targetInnerH = expanded ? 380 : 96;
+        var targetW = Math.max(420, pipWin.outerWidth || 520);
+        pipWin.resizeTo(targetW, targetInnerH + chromeH);
       } catch (_) {}
     }
 
@@ -99,6 +102,7 @@
       close: close,
       setExpanded: setExpanded,
       syncTheme: syncTheme,
+      getDocument: function () { return (pipWin && !pipWin.closed) ? pipWin.document : document; },
       isOpen: function () { return Boolean(pipWin && !pipWin.closed); }
     };
   }

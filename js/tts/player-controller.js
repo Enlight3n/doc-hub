@@ -847,8 +847,7 @@
       if (!ttsLyricsOpen.value) return;
       if (!force && (Date.now() - lastLyricsUserScrollTs < 3500)) return;
       Vue.nextTick(function () {
-        var barEl = document.getElementById('dh-tts-bar-host');
-        var doc = barEl ? barEl.ownerDocument : document;
+        var doc = (pipMgr && pipMgr.getDocument) ? pipMgr.getDocument() : document;
         var listEl = doc && doc.getElementById('dh-tts-lyrics-list');
         if (!listEl) return;
         var activeEl = listEl.querySelector('.dh-tts-lyric-row.active');

@@ -756,7 +756,8 @@ html:not(.dark) .dh-tts-pip-placeholder {
 .dh-tts-lyrics-panel {
   display: flex;
   flex-direction: column;
-  max-height: 240px;
+  min-height: 120px;
+  max-height: 260px;
   border-bottom: 1px solid var(--vp-c-divider);
   padding-bottom: 6px;
   margin-bottom: 2px;
