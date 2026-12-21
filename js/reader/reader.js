@@ -614,7 +614,10 @@
           ttsMinimized: tts.ttsMinimized,
           ttsDockMode: tts.ttsDockMode,
           ttsPipOpen: tts.ttsPipOpen,
+          ttsLyricsOpen: tts.ttsLyricsOpen,
           ttsPipSupported: tts.ttsPipSupported,
+          ttsLyricsItems: tts.ttsLyricsItems,
+          ttsActiveLyricIndex: tts.ttsActiveLyricIndex,
           ttsPlaying: tts.ttsPlaying,
           ttsMode: tts.ttsMode,
           ttsRate: tts.ttsRate,
@@ -656,7 +659,10 @@
           ttsStep: tts.step,
           cycleTtsRate: tts.cycleRate,
           toggleTtsDockMode: tts.toggleDockMode,
-          toggleTtsPip: tts.togglePipWindow
+          toggleTtsPip: tts.togglePipWindow,
+          toggleTtsLyrics: tts.toggleLyricsDrawer,
+          jumpToLyricItem: tts.jumpToLyricItem,
+          onLyricsListScroll: tts.onLyricsListScroll
         };
       }
     });

@@ -752,35 +752,225 @@ html:not(.dark) .dh-tts-pip-placeholder {
   background: var(--vp-c-brand-soft);
 }
 
-/* ==================== Document Picture-in-Picture 置顶悬浮窗内部样式 ==================== */
+/* ==================== 可开关的顶部滚动歌词面板（就在小条正上方） ==================== */
+.dh-tts-lyrics-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  border-bottom: 1px solid var(--vp-c-divider);
+  padding-bottom: 6px;
+  margin-bottom: 2px;
+}
+.dh-tts-lyrics-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 6px;
+}
+.dh-tts-lyrics-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--vp-c-text-3);
+  letter-spacing: 0.02em;
+}
+.dh-tts-lyrics-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 4px;
+}
+.dh-tts-lyric-row {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--vp-c-text-2);
+  text-align: left;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.dh-tts-lyric-row:hover {
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+}
+.dh-tts-lyric-row.heading {
+  font-weight: 700;
+  color: var(--vp-c-text-1);
+}
+.dh-tts-lyric-row.active {
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+  font-weight: 650;
+}
+.dh-tts-lyric-idx {
+  flex-shrink: 0;
+  min-width: 34px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 10.5px;
+  color: var(--vp-c-text-3);
+  font-variant-numeric: tabular-nums;
+}
+.dh-tts-lyric-row.active .dh-tts-lyric-idx {
+  color: var(--vp-c-brand-1);
+}
+.dh-tts-lyric-txt {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* ==================== Document Picture-in-Picture 桌面歌词悬浮窗样式 ==================== */
 body.dh-pip-body {
   margin: 0;
   padding: 0;
-  min-height: 100vh;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
+  width: 100vw;
+  height: 100vh;
+  background: rgba(14, 16, 22, 0.96);
+  color: #f4f4f6;
   font-family: var(--vp-font-family-base);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+html:not(.dark) body.dh-pip-body {
+  background: rgba(255, 255, 255, 0.97);
+  color: var(--vp-c-text-1);
 }
 body.dh-pip-body .dh-tts-bar {
+  position: relative;
   flex: 1;
+  width: 100%;
+  height: 100%;
   border-radius: 0;
   border: 0;
+  background: transparent;
   box-shadow: none;
-  padding: 12px 14px;
-  justify-content: space-between;
+  padding: 8px 16px 10px;
+  gap: 0;
+  justify-content: center;
 }
+/* 歌词模式：隐藏冗余顶栏与文字标签，突出当前句字幕 */
+body.dh-pip-body .dh-tts-top,
+body.dh-pip-body .dh-tts-caption-locate,
 body.dh-pip-body .dh-tts-drag-pin-btn,
 body.dh-pip-body .dh-tts-dock-toggle-btn,
-body.dh-pip-body .dh-tts-mini-toggle-btn {
-  display: none;
-}
+body.dh-pip-body .dh-tts-mini-toggle-btn,
+body.dh-pip-body .dh-pip-hide,
 body.dh-pip-body .dh-tts-btn-label {
-  display: none;
+  display: none !important;
+}
+body.dh-pip-body .dh-tts-caption-inline {
+  flex: 1;
+  border-bottom: 0;
+  padding: 0;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  cursor: default;
 }
 body.dh-pip-body .dh-tts-caption-line {
-  font-size: 13px;
-  -webkit-line-clamp: 3;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  text-align: center;
+  -webkit-line-clamp: 2;
+  color: var(--vp-c-text-1);
+  transition: opacity 0.16s ease;
+}
+/* 底部极细进度线 */
+body.dh-pip-body .dh-bili-progress-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6px 0 0;
+  z-index: 4;
+}
+body.dh-pip-body .dh-bili-track {
+  height: 4px;
+  gap: 2px;
+}
+body.dh-pip-body .dh-bili-seg {
+  height: 3px;
+  border-radius: 0;
+}
+body.dh-pip-body .dh-bili-thumb {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+body.dh-pip-body:hover .dh-bili-thumb {
+  opacity: 1;
+}
+/* 日常收起态：平时隐藏控区，鼠标悬停时淡入极简悬浮播控条 */
+body.dh-pip-body:not(.dh-pip-expanded) .dh-tts-controls {
+  position: absolute;
+  inset: 0 0 4px 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 14px;
+  background: rgba(14, 16, 22, 0.84);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+html:not(.dark) body.dh-pip-body:not(.dh-pip-expanded) .dh-tts-controls {
+  background: rgba(255, 255, 255, 0.88);
+}
+body.dh-pip-body:not(.dh-pip-expanded):hover .dh-tts-controls,
+body.dh-pip-body:not(.dh-pip-expanded):focus-within .dh-tts-controls {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* 展开词单态：上方占满可上下滑动的歌词列表，下方常驻紧凑播控小条 */
+body.dh-pip-body.dh-pip-expanded .dh-tts-bar {
+  padding: 10px 12px 12px;
+  gap: 6px;
+  justify-content: flex-end;
+}
+body.dh-pip-body.dh-pip-expanded .dh-tts-lyrics-panel {
+  flex: 1;
+  max-height: none;
+  min-height: 0;
+}
+body.dh-pip-body.dh-pip-expanded .dh-tts-caption-inline {
+  display: none !important;
+}
+body.dh-pip-body.dh-pip-expanded .dh-tts-controls {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 4px;
+  background: transparent;
+  opacity: 1;
+  pointer-events: auto;
+}
+body.dh-pip-body .dh-tts-side-group {
+  flex: 0 0 auto;
+}
+body.dh-pip-body .dh-tts-play-circle {
+  width: 34px;
+  height: 34px;
+  font-size: 14px;
 }

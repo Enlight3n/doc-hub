@@ -60,16 +60,16 @@
       }
 
       var win = await root.documentPictureInPicture.requestWindow({
-        width: 396,
-        height: 186
+        width: 520,
+        height: 92
       });
       pipWin = win;
       originParent = nodeEl.parentNode;
       parkedNode = nodeEl;
 
-      win.document.title = '听书 · Doc Hub';
+      win.document.title = '听书歌词 · Doc Hub';
       copyStylesheets(win.document);
-      win.document.body.className = 'dh-pip-body';
+      win.document.body.className = 'dh-pip-body dh-pip-lyrics';
       syncThemeToWindow(win, isDark, accent);
       win.document.body.appendChild(nodeEl);
 
@@ -81,6 +81,14 @@
       return true;
     }
 
+    function setExpanded(expanded) {
+      if (!pipWin || pipWin.closed) return;
+      try {
+        pipWin.document.body.classList.toggle('dh-pip-expanded', Boolean(expanded));
+        pipWin.resizeTo(520, expanded ? 400 : 92);
+      } catch (_) {}
+    }
+
     function syncTheme(isDark, accent) {
       syncThemeToWindow(pipWin, isDark, accent);
     }
@@ -89,6 +97,7 @@
       isSupported: isSupported,
       open: open,
       close: close,
+      setExpanded: setExpanded,
       syncTheme: syncTheme,
       isOpen: function () { return Boolean(pipWin && !pipWin.closed); }
     };

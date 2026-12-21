@@ -33,6 +33,7 @@
     var ttsMinimized = Vue.ref(false);
     var ttsDockMode = Vue.ref(loadStoredDockMode()); // 'bottom' | 'left'
     var ttsPipOpen = Vue.ref(false);
+    var ttsLyricsOpen = Vue.ref(false);
     var ttsPipSupported = Boolean(Pip && Pip.isSupported());
     var ttsPlaying = Vue.ref(false);
     var ttsLoading = Vue.ref(false);
@@ -78,11 +79,45 @@
     var lastUserScrollTs = 0;
     var programmaticScrollUntil = 0;
 
+    var ttsActiveCaptionIdx = Vue.ref(-1);
+    var lastLyricsUserScrollTs = 0;
+
     var pipMgr = Pip ? Pip.createPipManager({
       onStateChange: function (opened) {
         ttsPipOpen.value = opened;
+        if (!opened) ttsLyricsOpen.value = false;
       }
     }) : null;
+
+    var ttsLyricsItems = Vue.computed(function () {
+      void ttsTimelineVer.value;
+      if (ttsMode.value === 'repo-audio' && activeTimeline && activeTimeline.cues && activeTimeline.cues.length) {
+        return activeTimeline.cues.map(function (c, idx) {
+          return {
+            index: idx,
+            start: c.start,
+            timeLabel: Cleaner.formatTime(c.start),
+            text: c.text,
+            isHeading: Boolean(c.kind && c.kind.charAt(0) === 'h')
+          };
+        });
+      }
+      var segs = ttsSegments.value || [];
+      return segs.map(function (txt, idx) {
+        return {
+          index: idx,
+          start: -1,
+          timeLabel: String(idx + 1),
+          text: txt,
+          isHeading: false
+        };
+      });
+    });
+
+    var ttsActiveLyricIndex = Vue.computed(function () {
+      if (ttsMode.value === 'repo-audio') return ttsActiveCaptionIdx.value;
+      return ttsSegIndex.value;
+    });
 
     var ttsProgressPct = Vue.computed(function () {
       var dur = ttsAudioDuration.value;
@@ -278,10 +313,14 @@
         ttsCaptionText.value = pos.block.text;
       }
 
+      if (pos.cue && typeof pos.cue.index === 'number') {
+        ttsActiveCaptionIdx.value = pos.cue.index;
+      }
       var chTitle = (pos.chapter && pos.chapter.title) || (pos.cue && pos.cue.heading) || (pos.block && pos.block.heading) || '';
       ttsActiveChapterTitle.value = chTitle;
       syncHeadingPlayButton(chTitle);
       if (allowAutoScroll) maybeAutoScrollToY(pos.y);
+      scrollActiveLyricIntoView();
     }
 
     function startAudioScanLoop() {
@@ -390,6 +429,7 @@
       ttsActiveChapterTitle.value = blk.heading || '';
       syncHeadingPlayButton(blk.heading);
       if (allowAutoScroll) maybeAutoScrollToY(ttsScanY.value);
+      scrollActiveLyricIntoView();
     }
 
     function onChapterFinished() {
@@ -520,6 +560,7 @@
       ttsScanVisible.value = false;
       ttsCaptionText.value = '';
       ttsActiveChapterTitle.value = '';
+      ttsActiveCaptionIdx.value = -1;
     }
 
     async function startForChapter(opts) {
@@ -802,6 +843,45 @@
       saveStoredDockMode(ttsDockMode.value);
     }
 
+    function scrollActiveLyricIntoView(force) {
+      if (!ttsLyricsOpen.value) return;
+      if (!force && (Date.now() - lastLyricsUserScrollTs < 3500)) return;
+      Vue.nextTick(function () {
+        var barEl = document.getElementById('dh-tts-bar-host');
+        var doc = barEl ? barEl.ownerDocument : document;
+        var listEl = doc && doc.getElementById('dh-tts-lyrics-list');
+        if (!listEl) return;
+        var activeEl = listEl.querySelector('.dh-tts-lyric-row.active');
+        if (activeEl) {
+          var targetTop = activeEl.offsetTop - Math.round(listEl.clientHeight * 0.42);
+          listEl.scrollTo({ top: Math.max(0, targetTop), behavior: force ? 'auto' : 'smooth' });
+        }
+      });
+    }
+
+    function onLyricsListScroll() {
+      lastLyricsUserScrollTs = Date.now();
+    }
+
+    function toggleLyricsDrawer() {
+      ttsLyricsOpen.value = !ttsLyricsOpen.value;
+      if (pipMgr && pipMgr.isOpen()) {
+        pipMgr.setExpanded(ttsLyricsOpen.value);
+      }
+      if (ttsLyricsOpen.value) {
+        scrollActiveLyricIntoView(true);
+      }
+    }
+
+    function jumpToLyricItem(item) {
+      if (!item) return;
+      if (ttsMode.value === 'repo-audio' && typeof item.start === 'number' && item.start >= 0) {
+        seekToTime(item.start, true);
+      } else {
+        speakWebSegment(item.index);
+      }
+    }
+
     async function togglePipWindow() {
       if (!pipMgr || !ttsPipSupported) {
         deps.notify('当前浏览器不支持系统级置顶浮窗（需桌面端 Chrome/Edge 116+），已为你切换页内左侧停靠', 'warn');
@@ -820,6 +900,10 @@
       if (!barEl) return;
       try {
         await pipMgr.open(barEl, deps.getIsDark(), deps.getAccent());
+        if (ttsLyricsOpen.value) {
+          pipMgr.setExpanded(true);
+          scrollActiveLyricIntoView(true);
+        }
       } catch (_) {
         deps.notify('无法弹出置顶悬浮窗，请检查浏览器弹窗权限', 'warn');
       }
@@ -1011,7 +1095,10 @@
       ttsMinimized: ttsMinimized,
       ttsDockMode: ttsDockMode,
       ttsPipOpen: ttsPipOpen,
+      ttsLyricsOpen: ttsLyricsOpen,
       ttsPipSupported: ttsPipSupported,
+      ttsLyricsItems: ttsLyricsItems,
+      ttsActiveLyricIndex: ttsActiveLyricIndex,
       ttsPlaying: ttsPlaying,
       ttsMode: ttsMode,
       ttsRate: ttsRate,
@@ -1046,6 +1133,9 @@
       cycleRate: cycleRate,
       toggleDockMode: toggleDockMode,
       togglePipWindow: togglePipWindow,
+      toggleLyricsDrawer: toggleLyricsDrawer,
+      jumpToLyricItem: jumpToLyricItem,
+      onLyricsListScroll: onLyricsListScroll,
       syncPipTheme: syncPipTheme,
       scrollToActive: scrollToActive,
       onCaretPinDown: onCaretPinDown,

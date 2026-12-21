@@ -416,17 +416,40 @@
       </div>
 
       <!-- 展开态：单卡片一体式播放器（点击 ⧉ 可直接迁入系统级置顶悬浮窗） -->
-      <div v-show="!ttsMinimized || ttsPipOpen" id="dh-tts-bar-host" class="dh-tts-bar">
-        <!-- 内嵌精简同步字幕带 -->
+      <div v-show="!ttsMinimized || ttsPipOpen" id="dh-tts-bar-host" class="dh-tts-bar" :class="{ 'lyrics-open': ttsLyricsOpen }">
+        <!-- 可开关的顶部滚动歌词面板（就在小条正上方，上滑/下滑浏览整章，点击任意句秒跳进度） -->
+        <div v-if="ttsLyricsOpen" class="dh-tts-lyrics-panel">
+          <div class="dh-tts-lyrics-head">
+            <span class="dh-tts-lyrics-title">全章歌词 · 点击任意句跳转（{{ ttsLyricsItems.length }} 句）</span>
+            <button type="button" class="dh-tts-ghost-btn" @click="toggleTtsLyrics" title="收起歌词面板" aria-label="收起歌词面板">
+              ▾
+            </button>
+          </div>
+          <div id="dh-tts-lyrics-list" class="dh-tts-lyrics-list" @scroll.passive="onLyricsListScroll">
+            <button
+              v-for="item in ttsLyricsItems"
+              :key="item.index"
+              type="button"
+              class="dh-tts-lyric-row"
+              :class="{ active: item.index === ttsActiveLyricIndex, heading: item.isHeading }"
+              @click="jumpToLyricItem(item)"
+            >
+              <span class="dh-tts-lyric-idx">{{ item.timeLabel }}</span>
+              <span class="dh-tts-lyric-txt">{{ item.text }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 内嵌精简同步字幕带（置顶浮窗模式下始终显示作桌面歌词） -->
         <button
-          v-if="ttsShowCaption && ttsCaptionText"
+          v-if="(ttsShowCaption || ttsPipOpen) && (ttsCaptionText || ttsCurrentLine)"
           type="button"
           class="dh-tts-caption-inline"
           @click="scrollToActiveScan"
           title="点击定位回正文当前正在朗读的位置"
         >
           <span class="dh-tts-caption-dot" :class="{ active: ttsPlaying }"></span>
-          <span class="dh-tts-caption-line">{{ ttsCaptionText }}</span>
+          <span class="dh-tts-caption-line">{{ ttsCaptionText || ttsCurrentLine }}</span>
           <span class="dh-tts-caption-locate">定位</span>
         </button>
 
@@ -529,10 +552,13 @@
           </div>
 
           <div class="dh-tts-side-group right">
-            <button type="button" class="dh-tts-pill-btn" :class="{ active: ttsAutoFollow }" @click="ttsAutoFollow = !ttsAutoFollow" title="播放时自动滚屏跟随当前句">
+            <button type="button" class="dh-tts-pill-btn" :class="{ active: ttsLyricsOpen }" @click="toggleTtsLyrics" title="展开/收起上方滚动歌词列表（可上滑下滑点句调进度）">
+              <span>📜</span><span class="dh-tts-btn-label">词单</span>
+            </button>
+            <button type="button" class="dh-tts-pill-btn dh-pip-hide" :class="{ active: ttsAutoFollow }" @click="ttsAutoFollow = !ttsAutoFollow" title="播放时自动滚屏跟随当前句">
               <span>🎯</span><span class="dh-tts-btn-label">跟随</span>
             </button>
-            <button type="button" class="dh-tts-pill-btn" :class="{ active: ttsShowCaption }" @click="ttsShowCaption = !ttsShowCaption" title="开关同步字幕">
+            <button type="button" class="dh-tts-pill-btn dh-pip-hide" :class="{ active: ttsShowCaption }" @click="ttsShowCaption = !ttsShowCaption" title="开关同步字幕">
               <span>💬</span><span class="dh-tts-btn-label">字幕</span>
             </button>
             <button type="button" class="dh-tts-pill-btn" :class="{ active: ttsAutoNext }" @click="ttsAutoNext = !ttsAutoNext" :title="ttsAutoNext ? '本章播完自动连播下一章' : '单章播放'">
