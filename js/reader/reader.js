@@ -511,6 +511,8 @@
             searchModalOpen.value = false;
             tokenModalOpen.value = false;
             mobileDrawerOpen.value = false;
+          } else if (!searchModalOpen.value && !tokenModalOpen.value) {
+            tts.handleKeydown(e);
           }
         }
 

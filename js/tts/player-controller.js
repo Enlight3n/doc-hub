@@ -86,7 +86,8 @@
       onStateChange: function (opened) {
         ttsPipOpen.value = opened;
         if (!opened) ttsLyricsOpen.value = false;
-      }
+      },
+      onKeydown: handleKeydown
     }) : null;
 
     var ttsLyricsItems = Vue.computed(function () {
@@ -814,6 +815,36 @@
       }
     }
 
+    function isEditableTarget(el) {
+      if (!el) return false;
+      var tag = el.tagName ? el.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      return Boolean(el.isContentEditable);
+    }
+
+    function handleKeydown(e) {
+      if (!e || e.ctrlKey || e.metaKey || e.altKey) return false;
+      if (!ttsBarOpen.value && !ttsPlaying.value) return false;
+      if (isEditableTarget(e.target)) return false;
+
+      if (e.code === 'Space' || e.key === ' ') {
+        e.preventDefault();
+        if (!e.repeat) togglePlay();
+        return true;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        step(-1);
+        return true;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        step(1);
+        return true;
+      }
+      return false;
+    }
+
     function step(delta) {
       if (ttsMode.value === 'repo-audio' && htmlAudioEl && htmlAudioEl.src) {
         seekToTime((htmlAudioEl.currentTime || 0) + delta * 15, false);
@@ -1128,6 +1159,7 @@
       playFromClientPoint: playFromClientPoint,
       toggleBar: toggleBar,
       togglePlay: togglePlay,
+      handleKeydown: handleKeydown,
       step: step,
       cycleRate: cycleRate,
       toggleDockMode: toggleDockMode,

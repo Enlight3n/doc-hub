@@ -73,7 +73,14 @@
       syncThemeToWindow(win, isDark, accent);
       win.document.body.appendChild(nodeEl);
 
+      if (options && typeof options.onKeydown === 'function') {
+        win.addEventListener('keydown', options.onKeydown);
+      }
+
       win.addEventListener('pagehide', function () {
+        if (options && typeof options.onKeydown === 'function') {
+          try { win.removeEventListener('keydown', options.onKeydown); } catch (_) {}
+        }
         restoreToOrigin();
       }, { once: true });
 
