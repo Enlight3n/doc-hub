@@ -381,12 +381,24 @@
    * 2. 处理 ::: info/tip/warning 容器并交由 markdown-it 渲染，给所有 <code>/<pre> 注入 v-pre 防泛型 <T> 报错
    * 3. 原样回填 Vue 组件标签并提取 h2/h3 右侧单行目录
    */
-  /* 引号感知的 PascalCase Vue 标签提取器：忽略属性值引号内部的 /> 或 >，防止动态 :rows/:lines 中含 <br/> 或泛型时提前截断 */
+  /* 引号感知的 PascalCase Vue 标签提取器：跳过行内反引号代码段，并忽略属性值引号内部的 /> 或 >，防止泛型 <T> 或动态绑定中的 <br/> 被误拆 */
   function extractPascalVueTags(input, vueTags) {
     var out = '';
     var i = 0;
     var n = input.length;
     while (i < n) {
+      if (input.charCodeAt(i) === 96) {
+        var tickEnd = i;
+        while (tickEnd < n && input.charCodeAt(tickEnd) === 96) tickEnd++;
+        var ticks = input.slice(i, tickEnd);
+        var closeTick = input.indexOf(ticks, tickEnd);
+        var nl = input.indexOf('\n', tickEnd);
+        if (closeTick !== -1 && (nl === -1 || closeTick < nl)) {
+          out += input.slice(i, closeTick + ticks.length);
+          i = closeTick + ticks.length;
+          continue;
+        }
+      }
       if (input.charCodeAt(i) === 60 && i + 1 < n) {
         var c1 = input.charCodeAt(i + 1);
         if (c1 >= 65 && c1 <= 90) {
