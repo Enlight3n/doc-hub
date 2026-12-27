@@ -494,9 +494,61 @@
           }
         }
 
-        /* ---------------- 生命周期与跨标签页同步 ---------------- */
+        /* ---------------- 生命周期、已授权本地目录静默重扫与跨标签页同步 ---------------- */
 
         var unsubscribeSync = null;
+        var silentScanBusy = false;
+        var lastSilentScanAt = 0;
+
+        function bookListSignature(books) {
+          return (books || []).map(function (b) {
+            return (b.name || '') + ':' + Parser.normalizePath(b.subpath);
+          }).join('|');
+        }
+
+        async function silentRefreshGrantedFsWorkspaces() {
+          if (silentScanBusy || scanningWsId.value) return;
+          var now = Date.now();
+          if (now - lastSilentScanAt < 1200) return;
+          silentScanBusy = true;
+          lastSilentScanAt = now;
+          try {
+            var changed = false;
+            for (var i = 0; i < persistedWorkspaces.value.length; i++) {
+              var ws = persistedWorkspaces.value[i];
+              if (!ws || ws.kind !== 'fs') continue;
+              try {
+                var fsHandle = await Store.resolveWorkspaceFsHandle(ws);
+                if (!fsHandle) continue;
+                var perm = await Store.queryDirReadPermission(fsHandle);
+                if (perm !== 'granted') continue;
+                var tree = [];
+                await Store.walkDirHandle(fsHandle, '', tree);
+                var discovered = Parser.discoverSubBooksInTree(tree, ws.owner, ws.repo, ws.branch, ws.rootSubpath);
+                if (!discovered.length) {
+                  discovered = [{ name: ws.name, subpath: ws.rootSubpath || '', accent: ws.accent || 'emerald' }];
+                }
+                var merged = Store.mergeDiscoveredBooks(ws.id, ws.books, discovered);
+                if (bookListSignature(merged) !== bookListSignature(ws.books)) {
+                  ws.books = merged;
+                  ws.updatedAt = Date.now();
+                  changed = true;
+                }
+              } catch (_) {}
+            }
+            if (changed) {
+              persistAndSyncTitle();
+            }
+          } finally {
+            silentScanBusy = false;
+          }
+        }
+
+        function onVisibilityChange() {
+          if (document.visibilityState === 'visible') {
+            silentRefreshGrantedFsWorkspaces();
+          }
+        }
 
         function onKeydown(e) {
           if (e.key === 'Escape') {
@@ -515,6 +567,7 @@
         Vue.onMounted(async function () {
           window.addEventListener('keydown', onKeydown);
           window.addEventListener('storage', onStorageForRoutes);
+          document.addEventListener('visibilitychange', onVisibilityChange);
           unsubscribeSync = Store.subscribeCrossTabSync({
             onThemeChange: function (dark) {
               isDark.value = dark;
@@ -532,6 +585,7 @@
           });
 
           await Store.syncLegacyHandlesForWorkspaces(persistedWorkspaces.value);
+          await silentRefreshGrantedFsWorkspaces();
           localServerWorkspaces.value = await Store.discoverLocalServerWorkspaces();
           activeWorkspaceId.value = resolveInitialWorkspaceId();
           updatePageMeta();
@@ -540,6 +594,7 @@
         Vue.onUnmounted(function () {
           window.removeEventListener('keydown', onKeydown);
           window.removeEventListener('storage', onStorageForRoutes);
+          document.removeEventListener('visibilitychange', onVisibilityChange);
           if (unsubscribeSync) unsubscribeSync();
         });
 

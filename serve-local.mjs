@@ -72,7 +72,7 @@ function walkTree(rootDir, curRel, out) {
   }
   for (const ent of entries) {
     if (ent.name === '.DS_Store' || ent.name === 'Thumbs.db') continue
-    if (ent.name.endsWith('~') && !/^docs~$/i.test(ent.name)) continue
+    if (ent.name.endsWith('~') && !/^(?:docs|documentation)~$/i.test(ent.name)) continue
     if (ent.isDirectory()) {
       if (IGNORE_DIRS.has(ent.name)) continue
       if (ent.name.startsWith('.') && ent.name !== '.vitepress') continue

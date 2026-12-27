@@ -439,7 +439,7 @@
     var ignore = { 'node_modules': 1, '.git': 1, '_archive': 1, 'cache': 1, 'dist': 1 };
     for await (var entry of dirHandle.values()) {
       if (entry.name === '.DS_Store' || entry.name === 'Thumbs.db') continue;
-      if (entry.name.endsWith('~') && !/^docs~$/i.test(entry.name)) continue;
+      if (entry.name.endsWith('~') && !/^(?:docs|documentation)~$/i.test(entry.name)) continue;
       var nextRel = curRel ? (curRel + '/' + entry.name) : entry.name;
       if (entry.kind === 'directory') {
         if (ignore[entry.name]) continue;

@@ -13,11 +13,11 @@
     '_audio': 1, 'tools': 1, 'scripts': 1, 'assets': 1, 'images': 1, 'public': 1, '.git': 1
   };
 
-  /* Unity 风格路径忽略规则：任意段以 '.' 开头或以 '~' 结尾，或命中系统保留目录名 */
+  /* Unity 风格路径忽略规则：任意段以 '.' 开头或以 '~' 结尾（显式豁免 docs~ / Documentation~ 文档根），或命中系统保留目录名 */
   function isIgnoredSegment(seg) {
     if (!seg) return false;
     if (seg.charAt(0) === '.') return true;
-    if (seg.charAt(seg.length - 1) === '~') return true;
+    if (seg.charAt(seg.length - 1) === '~' && !/^(?:docs|documentation)~$/i.test(seg)) return true;
     return Boolean(IGNORED_DIR_NAMES[seg]);
   }
 
@@ -43,8 +43,13 @@
     function pickAccent(name, idx) {
       if (/GPU|渲染|Shader|Render/i.test(name)) return 'cobalt';
       if (/ECS|线程|Core|架构|Arch/i.test(name)) return 'emerald';
-      if (/专题|Archive|Notes/i.test(name)) return 'amber';
+      if (/专题|Archive|Notes|模块|modules/i.test(name)) return 'amber';
       return accentCycle[idx % accentCycle.length];
+    }
+
+    function friendlyBookTitle(rawName) {
+      if (/^modules$/i.test(rawName)) return '模块导读';
+      return rawName;
     }
 
     var configFiles = tree.filter(function (n) {
@@ -58,7 +63,7 @@
 
     configFiles.forEach(function (cf, idx) {
       var prefix = cf.path.replace(/\/?\.vitepress\/config\.(?:mts|ts|mjs|js)$/, '');
-      var displayName = prefix ? prefix.split('/').pop() : repo;
+      var displayName = friendlyBookTitle(prefix ? prefix.split('/').pop() : repo);
       coveredPrefixes.push(prefix ? (prefix + '/') : '');
       discovered.push({
         id: 'src_' + repo + '_' + (prefix || 'root').replace(/[^\w\-]/g, '_') + '_' + Date.now().toString(36) + idx,
@@ -91,21 +96,30 @@
       }
       var topDir = parts[0];
       if (!topDir) return;
+      if (/^(?:docs|documentation)~$/i.test(topDir) && parts.length >= 3 && parts[1]) {
+        subFolderSet[topDir + '/' + parts[1]] = true;
+        return;
+      }
+      if (/^assets$/i.test(topDir) && parts.length >= 4 && /^docs~$/i.test(parts[1]) && parts[2]) {
+        subFolderSet[topDir + '/' + parts[1] + '/' + parts[2]] = true;
+        return;
+      }
       subFolderSet[topDir] = true;
     });
 
     var subDirs = Object.keys(subFolderSet).sort();
     subDirs.forEach(function (dirName, idx) {
       var fullSub = normRoot ? (normRoot + '/' + dirName) : dirName;
+      var shortTitle = friendlyBookTitle(dirName.split('/').pop() || dirName);
       discovered.push({
         id: 'src_' + repo + '_' + fullSub.replace(/[^\w\-]/g, '_') + '_' + Date.now().toString(36) + '_f' + idx,
-        name: dirName,
+        name: shortTitle,
         group: defaultGroup,
         owner: owner,
         repo: repo,
         branch: branch || 'main',
         subpath: fullSub,
-        accent: pickAccent(dirName, configFiles.length + idx)
+        accent: pickAccent(shortTitle, configFiles.length + idx)
       });
     });
 
