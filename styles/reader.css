@@ -243,10 +243,18 @@
   background: var(--vp-c-bg-soft);
   border: 1px solid var(--vp-c-divider);
   color: var(--vp-c-text-1);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .vp-doc strong > code {
   color: var(--vp-c-brand-1);
   background: var(--vp-c-brand-soft);
+  border-color: transparent;
+}
+.vp-doc em > code {
+  font-style: normal;
+  color: var(--ec-cool);
+  background: var(--ec-cool-soft);
   border-color: transparent;
 }
 .vp-doc blockquote {
@@ -277,6 +285,7 @@
   font-weight: 650;
   color: var(--vp-c-text-2);
   border-bottom: 1px solid var(--vp-c-border);
+  word-break: keep-all;
 }
 .vp-doc td {
   padding: 10px 13px;
@@ -284,6 +293,13 @@
   line-height: 1.62;
   border-bottom: 1px solid var(--vp-c-divider);
   vertical-align: top;
+}
+.vp-doc td:first-child,
+.vp-doc td a {
+  word-break: keep-all;
+}
+.vp-doc td :not(pre) > code {
+  overflow-wrap: break-word;
 }
 .vp-doc tbody tr:last-child td { border-bottom: none; }
 
