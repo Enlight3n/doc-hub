@@ -47,6 +47,10 @@
         var currentRawMd = Vue.ref('');
 
         var mobileDrawerOpen = Vue.ref(false);
+        var mobileTocOpen = Vue.ref(false);
+        var drawerTab = Vue.ref('chapters');
+        var fabPos = Vue.ref(null);
+        var fabDragging = Vue.ref(false);
         var searchModalOpen = Vue.ref(false);
         var tokenModalOpen = Vue.ref(false);
         var showTokenPlain = Vue.ref(false);
@@ -249,6 +253,112 @@
           }
         }
 
+        function selectOutlineHeading(slug) {
+          mobileTocOpen.value = false;
+          mobileDrawerOpen.value = false;
+          scrollToAnchor(slug);
+        }
+
+        /* ---------------- 可拖拽悬浮本页目录球 ---------------- */
+        var FAB_SIZE = 44;
+        var FAB_MARGIN = 12;
+        var FAB_STORAGE_KEY = 'dochub_toc_fab_pos_v1';
+
+        function clampFabPos(x, y) {
+          var vw = window.innerWidth || 393;
+          var vh = window.innerHeight || 740;
+          var minX = FAB_MARGIN;
+          var maxX = Math.max(minX, vw - FAB_SIZE - FAB_MARGIN);
+          var minY = 60;
+          var maxY = Math.max(minY, vh - FAB_SIZE - FAB_MARGIN);
+          return {
+            x: Math.round(Math.min(maxX, Math.max(minX, x))),
+            y: Math.round(Math.min(maxY, Math.max(minY, y)))
+          };
+        }
+
+        function initFabPos() {
+          var vw = window.innerWidth || 393;
+          var vh = window.innerHeight || 740;
+          var fallback = clampFabPos(vw - FAB_SIZE - 14, vh - FAB_SIZE - 84);
+          try {
+            var raw = localStorage.getItem(FAB_STORAGE_KEY);
+            if (raw) {
+              var parsed = JSON.parse(raw);
+              if (parsed && typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+                fabPos.value = clampFabPos(parsed.x, parsed.y);
+                return;
+              }
+            }
+          } catch (_) {}
+          fabPos.value = fallback;
+        }
+
+        var fabStyle = Vue.computed(function () {
+          if (!fabPos.value) return {};
+          return {
+            left: fabPos.value.x + 'px',
+            top: fabPos.value.y + 'px'
+          };
+        });
+
+        var fabPanelPlacement = Vue.computed(function () {
+          var pos = fabPos.value;
+          var vw = window.innerWidth || 393;
+          var vh = window.innerHeight || 740;
+          var cx = pos ? (pos.x + FAB_SIZE / 2) : (vw - 36);
+          var cy = pos ? (pos.y + FAB_SIZE / 2) : (vh - 106);
+          return {
+            'align-left': cx < vw / 2,
+            'align-right': cx >= vw / 2,
+            'open-down': cy < vh / 2,
+            'open-up': cy >= vh / 2
+          };
+        });
+
+        function onFabPointerDown(e) {
+          if (e.button !== undefined && e.button !== 0) return;
+          var btn = e.currentTarget;
+          if (!fabPos.value) initFabPos();
+          var startClientX = e.clientX;
+          var startClientY = e.clientY;
+          var startX = fabPos.value.x;
+          var startY = fabPos.value.y;
+          var moved = false;
+          var pid = e.pointerId;
+
+          try { if (btn && btn.setPointerCapture) btn.setPointerCapture(pid); } catch (_) {}
+
+          function onMove(ev) {
+            var dx = ev.clientX - startClientX;
+            var dy = ev.clientY - startClientY;
+            if (!moved && (dx * dx + dy * dy) > 36) {
+              moved = true;
+              fabDragging.value = true;
+            }
+            if (moved) {
+              fabPos.value = clampFabPos(startX + dx, startY + dy);
+            }
+          }
+
+          function onUp() {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+            try { if (btn && btn.releasePointerCapture) btn.releasePointerCapture(pid); } catch (_) {}
+            if (moved) {
+              fabDragging.value = false;
+              try { localStorage.setItem(FAB_STORAGE_KEY, JSON.stringify(fabPos.value)); } catch (_) {}
+            } else {
+              mobileTocOpen.value = !mobileTocOpen.value;
+            }
+          }
+
+          window.addEventListener('pointermove', onMove, { passive: true });
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
+        }
+
         function navigateToRoute(rawTarget) {
           var parsed = resolveInternalLink(rawTarget);
           if (!parsed) return;
@@ -268,6 +378,8 @@
           errorMessage.value = '';
           loadingPage.value = true;
           mobileDrawerOpen.value = false;
+          mobileTocOpen.value = false;
+          drawerTab.value = 'chapters';
 
           try {
             var targetNode = activeBookCtx.bookMdMap[normalized];
@@ -483,6 +595,9 @@
         }
 
         function onWindowResize() {
+          if (fabPos.value) {
+            fabPos.value = clampFabPos(fabPos.value.x, fabPos.value.y);
+          }
           if (resizeGeoTimer) clearTimeout(resizeGeoTimer);
           resizeGeoTimer = setTimeout(function () { tts.refreshGeometry(); }, 120);
         }
@@ -511,6 +626,8 @@
             searchModalOpen.value = false;
             tokenModalOpen.value = false;
             mobileDrawerOpen.value = false;
+          mobileTocOpen.value = false;
+          drawerTab.value = 'chapters';
           } else if (!searchModalOpen.value && !tokenModalOpen.value) {
             tts.handleKeydown(e);
           }
@@ -539,6 +656,7 @@
         var unsubscribeSync = null;
 
         Vue.onMounted(async function () {
+          initFabPos();
           window.addEventListener('scroll', onWindowScroll, { passive: true });
           window.addEventListener('resize', onWindowResize, { passive: true });
           window.addEventListener('keydown', onGlobalKeydown);
@@ -602,6 +720,11 @@
           errorMessage: errorMessage,
           scrollProgress: scrollProgress,
           mobileDrawerOpen: mobileDrawerOpen,
+          mobileTocOpen: mobileTocOpen,
+          drawerTab: drawerTab,
+          fabDragging: fabDragging,
+          fabStyle: fabStyle,
+          fabPanelPlacement: fabPanelPlacement,
           searchModalOpen: searchModalOpen,
           tokenModalOpen: tokenModalOpen,
           showTokenPlain: showTokenPlain,
@@ -645,6 +768,8 @@
           loadChapter: loadChapter,
           navigateToRoute: navigateToRoute,
           scrollToAnchor: scrollToAnchor,
+          selectOutlineHeading: selectOutlineHeading,
+          onFabPointerDown: onFabPointerDown,
           syncCurrentBook: syncCurrentBook,
           grantFsPermissionAndLoad: grantFsPermissionAndLoad,
           saveGlobalToken: saveGlobalToken,

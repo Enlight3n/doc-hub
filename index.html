@@ -43,7 +43,7 @@
         <button type="button" class="dh-icon-btn primary dh-topbar-icon-btn" @click="openAddWsModal" title="添加 GitHub 仓库工作空间">
           + <span class="dh-desktop-only">添加仓库</span>
         </button>
-        <button type="button" class="dh-icon-btn dh-topbar-icon-btn" @click="pickLocalDirectory" title="打开本地文件夹作为工作空间">
+        <button v-if="supportsDirectoryPicker" type="button" class="dh-icon-btn dh-topbar-icon-btn" @click="pickLocalDirectory" title="打开本地文件夹作为工作空间">
           📁 <span class="dh-desktop-only">本地目录</span>
         </button>
         <button type="button" class="dh-icon-btn dh-topbar-icon-btn" @click="settingsModalOpen = true" title="Token 与配置管理">
@@ -93,7 +93,7 @@
           <button type="button" class="dh-icon-btn primary" style="width:100%;" @click="openAddWsModal">
             + 添加仓库工作空间
           </button>
-          <button type="button" class="dh-icon-btn" style="width:100%;" @click="pickLocalDirectory">
+          <button v-if="supportsDirectoryPicker" type="button" class="dh-icon-btn" style="width:100%;" @click="pickLocalDirectory">
             📁 打开本地文件夹
           </button>
         </div>
@@ -113,7 +113,7 @@
               <button type="button" class="dh-icon-btn primary" style="height:38px;padding:0 16px;" @click="openAddWsModal">
                 + 添加 GitHub 仓库
               </button>
-              <button type="button" class="dh-icon-btn" style="height:38px;padding:0 16px;" @click="pickLocalDirectory">
+              <button v-if="supportsDirectoryPicker" type="button" class="dh-icon-btn" style="height:38px;padding:0 16px;" @click="pickLocalDirectory">
                 📁 打开本地目录
               </button>
               <button type="button" class="dh-icon-btn" style="height:38px;padding:0 16px;" @click="settingsModalOpen = true">

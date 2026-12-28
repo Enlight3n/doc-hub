@@ -89,17 +89,17 @@
         <button
           v-if="activeBook"
           type="button"
-          class="dh-icon-btn dh-topbar-icon-btn"
+          class="dh-icon-btn dh-topbar-icon-btn dh-desktop-only"
           :disabled="loadingBook"
           @click="syncCurrentBook"
           title="强制拉取本书最新目录与章节"
         >
           ↻ <span class="dh-desktop-only">同步</span>
         </button>
-        <button type="button" class="dh-icon-btn dh-topbar-icon-btn" @click="tokenModalOpen = true" title="GitHub Token 设置">
+        <button type="button" class="dh-icon-btn dh-topbar-icon-btn dh-desktop-only" @click="tokenModalOpen = true" title="GitHub Token 设置">
           ⚙️
         </button>
-        <button type="button" class="dh-icon-btn dh-topbar-icon-btn" @click="toggleTheme" :title="isDark ? '切换浅色' : '切换深色'">
+        <button type="button" class="dh-icon-btn dh-topbar-icon-btn dh-desktop-only" @click="toggleTheme" :title="isDark ? '切换浅色' : '切换深色'">
           {{ isDark ? '☀️' : '🌙' }}
         </button>
       </div>
@@ -112,25 +112,89 @@
     <div class="dh-shell">
       <!-- 左侧边栏：只显示当前这本书的章节目录 -->
       <aside class="dh-sidebar" :class="{ open: mobileDrawerOpen }">
-        <div class="dh-sidebar-head">
-          <a v-if="activeWorkspace" :href="homeUrl" :target="homeWindowName" rel="opener" class="dh-sidebar-group-link">
-            ← {{ activeWorkspace.name }}
-          </a>
-          <div class="dh-sidebar-book-name">{{ displayBookName }}</div>
+        <div class="dh-sidebar-scroll">
+          <div class="dh-sidebar-head">
+            <a v-if="activeWorkspace" :href="homeUrl" :target="homeWindowName" rel="opener" class="dh-sidebar-group-link">
+              ← {{ activeWorkspace.name }}
+            </a>
+            <div class="dh-sidebar-book-name">{{ displayBookName }}</div>
+          </div>
+
+          <!-- 中小屏（右侧大纲隐藏时）在抽屉顶部提供「章节目录 / 本页大纲」双切页 -->
+          <div class="dh-drawer-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              class="dh-drawer-tab"
+              :class="{ active: drawerTab === 'chapters' }"
+              :aria-selected="drawerTab === 'chapters'"
+              @click="drawerTab = 'chapters'"
+            >
+              章节目录
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="dh-drawer-tab"
+              :class="{ active: drawerTab === 'outline' }"
+              :aria-selected="drawerTab === 'outline'"
+              @click="drawerTab = 'outline'"
+            >
+              本页大纲<span v-if="currentOutline.length" class="dh-drawer-tab-count">{{ currentOutline.length }}</span>
+            </button>
+          </div>
+
+          <template v-if="drawerTab === 'outline'">
+            <div v-if="currentOutline.length === 0" style="padding:12px 10px;font-size:12.5px;color:var(--vp-c-text-3);line-height:1.6;">
+              本页无二级或三级小节。
+            </div>
+            <div v-else class="dh-drawer-outline-list">
+              <a
+                v-for="h in currentOutline"
+                :key="h.slug"
+                :href="'#' + h.slug"
+                class="dh-outline-link"
+                :class="['level-' + h.level, { active: activeHeadingSlug === h.slug }]"
+                @click.prevent="selectOutlineHeading(h.slug)"
+              >
+                {{ h.title }}
+              </a>
+            </div>
+          </template>
+
+          <template v-else>
+            <div v-if="sidebarGroups.length === 0 && !loadingBook && !needsFsPermission" style="padding:12px 10px;font-size:12.5px;color:var(--vp-c-text-3);line-height:1.6;">
+              暂无章节目录。请确认书籍路径有效且已具备访问权限。
+            </div>
+
+            <dh-sidebar-node
+              v-for="(group, gIdx) in sidebarGroups"
+              :key="gIdx"
+              :node="group"
+              :depth="0"
+              :current-route="currentRoute"
+              @select="loadChapter($event, '', false)"
+            ></dh-sidebar-node>
+          </template>
         </div>
 
-        <div v-if="sidebarGroups.length === 0 && !loadingBook && !needsFsPermission" style="padding:12px 10px;font-size:12.5px;color:var(--vp-c-text-3);line-height:1.6;">
-          暂无章节目录。请确认书籍路径有效且已具备访问权限。
+        <div class="dh-sidebar-mobile-foot">
+          <button
+            v-if="activeBook"
+            type="button"
+            class="dh-icon-btn"
+            :disabled="loadingBook"
+            @click="mobileDrawerOpen = false; syncCurrentBook()"
+          >
+            ↻ 同步
+          </button>
+          <button type="button" class="dh-icon-btn" @click="mobileDrawerOpen = false; tokenModalOpen = true">
+            ⚙️ 设置
+          </button>
+          <button type="button" class="dh-icon-btn" @click="toggleTheme">
+            {{ isDark ? '☀️ 浅色' : '🌙 深色' }}
+          </button>
         </div>
-
-        <dh-sidebar-node
-          v-for="(group, gIdx) in sidebarGroups"
-          :key="gIdx"
-          :node="group"
-          :depth="0"
-          :current-route="currentRoute"
-          @select="loadChapter($event, '', false)"
-        ></dh-sidebar-node>
       </aside>
 
       <!-- 中央正文区 -->
@@ -571,8 +635,48 @@
       </div>
     </div>
 
+    <!-- 中小屏可拖拽悬浮「本页目录」球与弹出面板 -->
+    <div v-if="mobileTocOpen" class="dh-toc-fab-mask" @click="mobileTocOpen = false"></div>
+    <div
+      v-if="!bookNotFound && !needsFsPermission && !errorMessage && !loadingBook && !loadingPage && currentOutline.length > 0"
+      class="dh-toc-fab-wrap"
+      :class="{ open: mobileTocOpen, dragging: fabDragging }"
+      :style="fabStyle"
+    >
+      <div v-if="mobileTocOpen" class="dh-toc-fab-panel" :class="fabPanelPlacement">
+        <div class="dh-toc-fab-panel-head">
+          <span>📑 本页目录（{{ currentOutline.length }}）</span>
+          <button type="button" class="dh-toc-fab-close" @click="mobileTocOpen = false" aria-label="收起本页目录">✕</button>
+        </div>
+        <div class="dh-toc-fab-panel-list">
+          <a
+            v-for="h in currentOutline"
+            :key="h.slug"
+            :href="'#' + h.slug"
+            class="dh-outline-link"
+            :class="['level-' + h.level, { active: activeHeadingSlug === h.slug }]"
+            @click.prevent="selectOutlineHeading(h.slug)"
+          >
+            {{ h.title }}
+          </a>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="dh-toc-fab-btn"
+        :class="{ open: mobileTocOpen }"
+        :aria-expanded="mobileTocOpen"
+        aria-label="本页目录（点击展开/收起，按住可拖动位置）"
+        title="本页目录（点击展开/收起，按住拖动）"
+        @pointerdown.stop.prevent="onFabPointerDown"
+      >
+        <span>{{ mobileTocOpen ? '✕' : '📑' }}</span>
+      </button>
+    </div>
+
     <!-- 非阻塞 Toast 提示 -->
-    <div v-if="toastText" class="dh-toast" :class="toastTone">
+    <div v-if="toastText" class="dh-toast" :class="[toastTone, { 'tts-lifted': ttsBarOpen }]">
       {{ toastText }}
     </div>
   </div>

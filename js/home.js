@@ -28,6 +28,7 @@
         }
 
         var siblingAuth = GH.detectSiblingIdeaPoolAuth();
+        var supportsDirectoryPicker = typeof root.showDirectoryPicker === 'function';
         var globalToken = Vue.ref(Store.getGlobalToken());
         var hasSiblingToken = Vue.ref(Boolean(siblingAuth && siblingAuth.token));
 
@@ -601,6 +602,7 @@
         return {
           isDark: isDark,
           toggleTheme: toggleTheme,
+          supportsDirectoryPicker: supportsDirectoryPicker,
           globalToken: globalToken,
           hasSiblingToken: hasSiblingToken,
           workspaces: workspaces,

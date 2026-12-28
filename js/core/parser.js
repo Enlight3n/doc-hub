@@ -593,11 +593,38 @@
           }
         } catch (_) {}
       }
+      var rawLines = String(item.code || '').replace(/\r\n?/g, '\n').split('\n');
+      var hlLines = highlighted.replace(/\r\n?/g, '\n').split('\n');
+      var openSpans = [];
+      var wrappedHtml = hlLines.map(function (lineHtml, idx) {
+        var prefix = openSpans.join('');
+        var tagRe = /<\/?span\b[^>]*>/gi;
+        var m;
+        while ((m = tagRe.exec(lineHtml)) !== null) {
+          if (m[0].charAt(1) === '/') {
+            if (openSpans.length) openSpans.pop();
+          } else {
+            openSpans.push(m[0]);
+          }
+        }
+        var suffix = '';
+        for (var k = 0; k < openSpans.length; k++) suffix += '</span>';
+
+        var rawLine = rawLines[idx] != null ? rawLines[idx] : '';
+        var leadMatch = rawLine.match(/^[ \t]*/);
+        var leadStr = leadMatch ? leadMatch[0] : '';
+        var indentCols = 0;
+        for (var c = 0; c < leadStr.length; c++) {
+          indentCols += (leadStr.charAt(c) === '\t') ? 2 : 1;
+        }
+        return '<span class="dh-code-line" style="--indent:' + indentCols + '">' + prefix + lineHtml + suffix + '</span>';
+      }).join('');
+
       var encodedRaw = encodeURIComponent(item.code);
       return '<div class="dh-code-block" v-pre>' +
         '<div class="dh-code-head"><span>' + escapeHtml(item.lang) + '</span>' +
         '<button type="button" class="dh-copy-btn" data-copy="' + encodedRaw + '">复制</button></div>' +
-        '<pre><code>' + highlighted + '</code></pre></div>';
+        '<pre><code>' + wrappedHtml + '</code></pre></div>';
     });
 
     // 提取 h2 / h3 生成锚点与右侧本页目录

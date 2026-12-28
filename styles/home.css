@@ -3,12 +3,14 @@
   width: 100%;
   display: grid;
   grid-template-columns: 272px minmax(0, 1fr);
-  min-height: calc(100vh - 56px);
+  min-height: calc(100vh - var(--dh-topbar-h));
+  min-height: calc(100dvh - var(--dh-topbar-h));
 }
 .dh-ws-sidebar {
   position: sticky;
-  top: 56px;
-  height: calc(100vh - 56px);
+  top: var(--dh-topbar-h);
+  height: calc(100vh - var(--dh-topbar-h));
+  height: calc(100dvh - var(--dh-topbar-h));
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--vp-c-border);
@@ -406,4 +408,87 @@ html.dark .dh-book-card:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.40); }
   border-color: rgba(225, 29, 72, 0.65);
   color: var(--ec-bad);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+/* Home Mobile Responsive (must live after desktop home rules) */
+@media (max-width: 820px) {
+  .dh-home-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dh-ws-sidebar {
+    position: fixed;
+    top: var(--dh-topbar-h);
+    left: 0;
+    bottom: 0;
+    height: auto;
+    width: 288px;
+    max-width: 84vw;
+    z-index: 60;
+    transform: translateX(-104%);
+    transition: transform 0.22s ease;
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.24);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .dh-ws-sidebar.open {
+    transform: translateX(0);
+  }
+  .dh-home-main {
+    padding: 20px 16px calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+  .dh-book-card-del {
+    opacity: 0.78;
+    height: 28px;
+    min-width: 28px;
+  }
+}
+
+@media (max-width: 640px) {
+  .dh-home-main {
+    padding: 16px 14px calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+  .dh-empty-stage {
+    margin-top: 20px;
+  }
+  .dh-empty-card {
+    padding: 22px 18px;
+  }
+  .dh-empty-title {
+    font-size: 20px;
+  }
+  .dh-home-head {
+    gap: 12px;
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+  }
+  .dh-home-title {
+    font-size: 22px;
+  }
+  .dh-home-head-actions {
+    width: 100%;
+  }
+  .dh-home-head-actions .dh-icon-btn {
+    flex: 1 1 auto;
+    height: 36px;
+  }
+  .dh-home-toolbar {
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .dh-home-search-wrap {
+    max-width: none;
+  }
+  .dh-book-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .dh-book-card {
+    min-height: 124px;
+    padding: 15px 15px 13px;
+  }
+  .dh-book-card-title {
+    font-size: 15.5px;
+  }
+  .dh-ws-item {
+    padding: 11px 10px;
+  }
 }

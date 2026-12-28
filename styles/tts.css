@@ -658,24 +658,55 @@ html:not(.dark) .dh-bili-thumb {
   .dh-tts-btn-label {
     display: none;
   }
-  .dh-tts-pill-btn,
-  .dh-tts-drag-pin-btn {
-    height: 28px;
-    min-width: 30px;
-    padding: 0 7px;
+  .dh-bili-progress-wrap {
+    padding: 9px 0 7px;
   }
-  .dh-tts-transport {
+  .dh-tts-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 6px;
   }
+  .dh-tts-transport {
+    order: -1;
+    width: 100%;
+    justify-content: center;
+    gap: 18px;
+    padding-bottom: 2px;
+  }
+  .dh-tts-side-group {
+    gap: 6px;
+  }
+  .dh-tts-pill-btn,
+  .dh-tts-drag-pin-btn {
+    height: 32px;
+    min-width: 34px;
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
   .dh-tts-step-btn {
-    min-width: 36px;
-    padding: 0 5px;
-    font-size: 11px;
+    height: 34px;
+    min-width: 48px;
+    padding: 0 10px;
+    font-size: 12px;
   }
   .dh-tts-play-circle {
-    width: 36px;
-    height: 36px;
-    font-size: 14px;
+    width: 40px;
+    height: 40px;
+    font-size: 15px;
+  }
+  .dh-tts-ghost-btn {
+    width: 30px;
+    height: 30px;
+  }
+  .dh-tts-lyrics-panel {
+    max-height: 38vh;
+    max-height: 38dvh;
+  }
+  .dh-tts-lyric-row {
+    padding: 8px 8px;
+    font-size: 13px;
   }
 }
 
