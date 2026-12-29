@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f59e0b" />
+  <title>Doc Sparks · 随手刷知识流</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="apple-touch-icon" href="./favicon.svg" />
+  <link rel="manifest" href="./manifest-feed.json" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="./styles/base.css?v=28" />
+  <link rel="stylesheet" href="./styles/reader.css?v=28" />
+  <link rel="stylesheet" href="./styles/tts.css?v=28" />
+  <link rel="stylesheet" href="./styles/feed.css?v=29" />
+  <style>
+    [v-cloak] { display: none !important; }
+  </style>
+</head>
+<body class="sp-body">
+  <div id="dh-boot-fallback" class="dh-boot-fallback">
+    正在启动 Doc Sparks 知识流…
+  </div>
+
+  <div id="app" v-cloak data-accent="amber">
+    <!-- ==================== 外层：独立沉浸式信息流视图 ==================== -->
+    <div id="sp-feed-scroller" class="sp-feed-scroller" @scroll.passive="onFeedScroll">
+      <header class="sp-header">
+        <div class="sp-header-inner">
+          <div class="sp-header-top">
+            <div class="sp-brand-row">
+              <div class="sp-brand">
+                <span class="sp-brand-bolt">⚡</span>
+                <span>Sparks</span>
+              </div>
+              <button
+                type="button"
+                class="sp-scope-btn"
+                @click="scopeModalOpen = true"
+                :title="'当前来源：' + scopeLabel + '（点击切换）'"
+              >
+                <span class="sp-scope-text">{{ scopeLabel }}</span>
+                <span>▾</span>
+              </button>
+            </div>
+
+            <div class="sp-top-actions">
+              <button
+                v-if="activeTab === 'recommend'"
+                type="button"
+                class="sp-pill-btn accent"
+                :disabled="loadingPool || loadingBatch"
+                @click="refreshBatch"
+                title="重新随机抽取 10 条"
+              >
+                🎲 <span class="sp-hide-xs">换 10 条</span>
+              </button>
+              <button
+                type="button"
+                class="sp-pill-btn"
+                @click="settingsModalOpen = true"
+                title="GitHub Token 设置"
+              >
+                ⚙️
+              </button>
+              <button
+                type="button"
+                class="sp-pill-btn"
+                @click="toggleTheme"
+                :title="isDark ? '切换浅色' : '切换深色'"
+              >
+                {{ isDark ? '☀️' : '🌙' }}
+              </button>
+              <a
+                href="./index.html"
+                class="sp-pill-btn hub-switch"
+                title="切回 Doc Hub 三栏文档库界面"
+              >
+                📚 <span class="sp-hide-xs">文档库</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="sp-tabs-row">
+            <div class="sp-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                class="sp-tab-btn"
+                :class="{ active: activeTab === 'recommend' }"
+                @click="switchTab('recommend')"
+              >
+                推荐
+                <span class="sp-tab-count">{{ pool.length }}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="sp-tab-btn"
+                :class="{ active: activeTab === 'stars' }"
+                @click="switchTab('stars')"
+              >
+                收藏
+                <span class="sp-tab-count">{{ starsList.length }}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="sp-tab-btn"
+                :class="{ active: activeTab === 'history' }"
+                @click="switchTab('history')"
+              >
+                历史
+                <span class="sp-tab-count">{{ historyList.length }}</span>
+              </button>
+            </div>
+
+            <div class="sp-window-badge">
+              <template v-if="activeTab === 'recommend'">
+                窗口 {{ windowItems.length }} / {{ maxWindow }}
+              </template>
+              <template v-else-if="activeTab === 'history' && historyList.length > 0">
+                <button
+                  type="button"
+                  class="sp-pill-btn"
+                  style="height:24px;padding:0 9px;font-size:11px;"
+                  @click="confirmClearHistory"
+                >
+                  {{ clearHistoryArmed ? '确认清空?' : '清空历史' }}
+                </button>
+              </template>
+              <template v-else-if="activeTab === 'stars'">
+                共 {{ starsList.length }} 条
+              </template>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="sp-stream-lane">
+        <!-- 本地目录未授权提示 -->
+        <div v-if="skippedFsWorkspaces.length > 0 && activeTab === 'recommend'" class="sp-notice-banner">
+          <span>本地目录「{{ skippedFsWorkspaces[0].name }}」需要一次点击授权才能加入随机流</span>
+          <button type="button" class="sp-pill-btn accent" @click="authorizeSkippedFs">
+            🔓 授权读取
+          </button>
+        </div>
+
+        <!-- 扫描报错轻提示 -->
+        <div v-if="scanErrors.length > 0 && activeTab === 'recommend' && pool.length === 0" class="sp-notice-banner">
+          <span>{{ scanErrors[0].wsName }}：{{ scanErrors[0].message }}</span>
+          <button type="button" class="sp-pill-btn accent" @click="settingsModalOpen = true">
+            ⚙️ 设置 Token
+          </button>
+        </div>
+
+        <!-- 加载中空态 -->
+        <div v-if="activeTab === 'recommend' && loadingPool" class="sp-empty-box">
+          <div style="font-size:28px;">⚡</div>
+          <div class="sp-empty-title">正在汇集可刷条目…</div>
+          <div class="sp-empty-desc">正在读取已挂载工作空间的目录索引，完成后会随机弹出 10 条。</div>
+        </div>
+
+        <!-- 无工作空间空态 -->
+        <div v-else-if="activeTab === 'recommend' && workspaces.length === 0" class="sp-empty-box">
+          <div style="font-size:28px;">✨</div>
+          <div class="sp-empty-title">还没有可刷的知识源</div>
+          <div class="sp-empty-desc">先到文档库添加 GitHub 仓库或挂载本地文件夹，或者点击下方直接打开本地目录。</div>
+          <div class="sp-empty-actions">
+            <a href="./index.html" class="sp-pill-btn hub-switch" style="height:36px;padding:0 14px;">
+              📚 前往文档库配置
+            </a>
+            <button type="button" class="sp-pill-btn accent" style="height:36px;padding:0 14px;" @click="settingsModalOpen = true">
+              ⚙️ 配置 Token
+            </button>
+          </div>
+        </div>
+
+        <!-- 当前 Tab 空态 -->
+        <div v-else-if="activeList.length === 0" class="sp-empty-box">
+          <div style="font-size:26px;">
+            {{ activeTab === 'stars' ? '☆' : (activeTab === 'history' ? '🕒' : '📭') }}
+          </div>
+          <div class="sp-empty-title">
+            {{ activeTab === 'stars' ? '还没有收藏任何条目' : (activeTab === 'history' ? '还没有浏览历史' : '未发现以 @ 开头的 Sparks 目录或书架') }}
+          </div>
+          <div class="sp-empty-desc">
+            {{ activeTab === 'stars' ? '在推荐流卡片右上角或阅读页顶栏点一下星标即可收藏到这里。' : (activeTab === 'history' ? '点进或左右滑看过的条目会自动存放在这里，滑出 50 条窗口也能随时找回。' : 'Sparks 独立读取，仅捞取名称以 @ 开头的书架或子目录（例如 @sparks），正常显示时会自动隐藏 @ 符号；普通长书不会混入。') }}
+          </div>
+          <div class="sp-empty-actions">
+            <button v-if="activeTab !== 'recommend'" type="button" class="sp-pill-btn accent" style="height:34px;padding:0 14px;" @click="switchTab('recommend')">
+              ⚡ 回推荐流刷几条
+            </button>
+            <button v-else type="button" class="sp-pill-btn accent" style="height:34px;padding:0 14px;" @click="reloadPool">
+              ↻ 重新扫描
+            </button>
+          </div>
+        </div>
+
+        <!-- 定高虚拟列表（推荐窗口 ≤ 50 条 / 收藏 / 历史 均走同一套轻量虚拟滚动） -->
+        <div
+          v-else
+          class="sp-vlist-spacer"
+          :style="{ height: virtualSlice.totalHeight + 'px' }"
+        >
+          <div
+            class="sp-vlist-window"
+            :style="{ transform: 'translateY(' + virtualSlice.offsetY + 'px)' }"
+          >
+            <article
+              v-for="(item, localIdx) in visibleItems"
+              :key="item.key"
+              class="sp-card"
+              @click="openDetailFromList(item, virtualSlice.startIdx + localIdx)"
+            >
+              <div class="sp-card-meta">
+                <div class="sp-card-meta-left">
+                  <span class="sp-card-source">{{ item.bookName || item.wsName }}</span>
+                  <span class="sp-card-sub">· {{ item.readMin || 1 }} min</span>
+                  <span v-if="item.hasAudio" class="sp-card-sub" title="包含离线音频">🎧</span>
+                  <span v-if="activeTab === 'history' && item.ts" class="sp-card-sub">· {{ formatShortTime(item.ts) }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="sp-star-btn"
+                  :class="{ starred: isItemStarred(item.key) }"
+                  :title="isItemStarred(item.key) ? '取消收藏' : '收藏'"
+                  @click.stop="onToggleStar(item)"
+                >
+                  {{ isItemStarred(item.key) ? '★' : '☆' }}
+                </button>
+              </div>
+
+              <h2 class="sp-card-title">{{ item.title || item.fallbackTitle }}</h2>
+
+              <template v-if="activeTab === 'recommend' && !item.hydrated">
+                <div class="sp-skel-bar"></div>
+                <div class="sp-skel-bar short"></div>
+              </template>
+              <p v-else class="sp-card-snippet">{{ item.snippet || '点击查看完整内容…' }}</p>
+            </article>
+          </div>
+        </div>
+
+        <!-- 推荐流底部续刷 10 条按钮 -->
+        <div v-if="activeTab === 'recommend' && windowItems.length > 0" class="sp-stream-foot">
+          <button
+            type="button"
+            class="sp-load-more-btn"
+            :disabled="loadingBatch"
+            @click="loadMoreTen"
+          >
+            {{ loadingBatch ? '正在随机抽取 10 条…' : ('⚡ 再刷 10 条（当前窗口 ' + windowItems.length + ' / ' + maxWindow + '）') }}
+          </button>
+          <span style="font-size:11.5px;color:var(--vp-c-text-3);">
+            点进任意一条后可左右滑动切条；滑过首尾会自动随机补新
+          </span>
+        </div>
+      </main>
+    </div>
+
+    <!-- ==================== 内层：同页全屏沉浸阅读 + 左右滑轨道 ==================== -->
+    <section v-if="detailOpen" class="sp-reader-layer" aria-label="沉浸阅读">
+      <header class="sp-reader-bar dh-topbar">
+        <div class="sp-reader-bar-left">
+          <button type="button" class="sp-pill-btn" @click="closeDetail" title="返回列表 (Esc)">
+            ← <span class="sp-hide-xs">返回</span>
+          </button>
+          <span class="sp-reader-pos">
+            {{ detailCursor + 1 }} / {{ detailList.length }}
+          </span>
+          <span v-if="activeDetailItem" class="sp-reader-book">
+            {{ activeDetailItem.bookName || activeDetailItem.wsName }}
+          </span>
+        </div>
+
+        <div class="sp-reader-bar-right">
+          <button
+            type="button"
+            class="sp-pill-btn"
+            style="padding:0 9px;"
+            @click="swipeDetail(-1)"
+            title="上一条（右滑 / ← 键）"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            class="sp-pill-btn"
+            style="padding:0 9px;"
+            @click="swipeDetail(1)"
+            title="下一条（左滑 / → 键）"
+          >
+            ›
+          </button>
+          <button
+            v-if="activeDetailItem"
+            type="button"
+            class="sp-pill-btn"
+            :class="{ accent: isItemStarred(activeDetailItem.key) }"
+            @click="onToggleStar(activeDetailItem)"
+            :title="isItemStarred(activeDetailItem.key) ? '取消收藏 (S)' : '收藏 (S)'"
+          >
+            {{ isItemStarred(activeDetailItem.key) ? '★' : '☆' }}
+            <span class="sp-hide-xs">{{ isItemStarred(activeDetailItem.key) ? '已收藏' : '收藏' }}</span>
+          </button>
+          <button
+            type="button"
+            class="sp-pill-btn"
+            :class="{ accent: ttsBarOpen || hasDetailAudio }"
+            @click="toggleTtsBar"
+            title="听书"
+          >
+            🎧
+          </button>
+        </div>
+      </header>
+
+      <!-- 左右滑边缘实时反馈胶囊 -->
+      <div v-if="swipeHintText" class="sp-swipe-hint" :class="swipeHintSide">
+        {{ swipeHintText }}
+      </div>
+
+      <div
+        id="sp-reader-scroller"
+        class="sp-reader-scroller"
+        :class="{ 'tts-open': ttsBarOpen && !ttsMinimized, 'tts-mini': ttsBarOpen && ttsMinimized }"
+        @click="onArticleClick"
+        @dblclick="onArticleDblClick"
+        @touchstart.passive="onReaderTouchStart"
+        @touchmove="onReaderTouchMove"
+        @touchend="onReaderTouchEnd"
+        @touchcancel="onReaderTouchCancel"
+      >
+        <div
+          class="sp-article-stage"
+          :class="[swipeAnimClass, { swiping: swipeDragging }]"
+          :style="swipeDragStyle"
+        >
+          <div v-if="activeDetailItem" class="sp-article-kicker">
+            <span class="sp-card-source">{{ activeDetailItem.wsName }} / {{ activeDetailItem.bookName }}</span>
+            <span>约 {{ activeDetailItem.readMin || 1 }} 分钟读完</span>
+            <span v-if="detailSource === 'recommend'">· 推荐窗口 {{ windowItems.length }}/{{ maxWindow }}</span>
+            <span v-else-if="detailSource === 'stars'">· 收藏夹</span>
+            <span v-else>· 历史记录</span>
+          </div>
+
+          <div id="dh-article-wrap" class="dh-article-wrap">
+            <!-- 按字精确句级高亮框 -->
+            <div
+              v-for="(hr, hIdx) in (ttsBarOpen ? ttsHighlightRects : [])"
+              :key="hIdx"
+              class="dh-tts-line-highlight"
+              :class="{ exact: !hr.fullRow, heading: hr.isHeading }"
+              :style="hr.fullRow
+                ? { top: hr.top + 'px', height: hr.height + 'px' }
+                : { left: hr.left + 'px', right: 'auto', width: hr.width + 'px', top: hr.top + 'px', height: hr.height + 'px' }"
+            ></div>
+
+            <button
+              v-if="ttsBarOpen && ttsScanVisible && !ttsDragging"
+              type="button"
+              class="dh-tts-pin-handle"
+              :class="{ playing: ttsPlaying }"
+              :style="{ top: ttsPinTop + 'px' }"
+              @pointerdown.stop.prevent="onCaretPinDown"
+              title="按住拖到任意字缝插入竖线，松手从竖线后开始朗读"
+              aria-label="拖动定位朗读起点"
+            >
+              <span class="dh-tts-pin-bar"></span>
+              <span class="dh-tts-pin-icon">▶</span>
+            </button>
+
+            <div
+              v-if="ttsDragging && ttsCaretRect"
+              class="dh-tts-caret"
+              :style="{ left: ttsCaretRect.x + 'px', top: ttsCaretRect.top + 'px', height: ttsCaretRect.height + 'px' }"
+            >
+              <div class="dh-tts-caret-knob"></div>
+              <div v-if="ttsDragPreview" class="dh-tts-caret-tip">
+                <span class="dh-tts-caret-time">{{ ttsDragPreview.timeLabel }}</span>
+                <span class="dh-tts-caret-text">{{ ttsDragPreview.text }}</span>
+              </div>
+            </div>
+
+            <div v-if="loadingDetail" class="ec-card" style="text-align:center;padding:28px 18px;">
+              <div class="ec-kicker">LOADING SPARK</div>
+              <div class="ec-card-title">正在读取正文…</div>
+            </div>
+
+            <div v-else-if="detailError" class="ec-card" style="border-color:var(--sp-border-strong);">
+              <div class="ec-kicker">READ ERROR</div>
+              <div class="ec-card-title" style="margin-bottom:6px;">正文加载失败</div>
+              <p style="font-size:13.5px;color:var(--vp-c-text-2);margin:0 0 12px;">{{ detailError }}</p>
+              <button type="button" class="sp-pill-btn accent" @click="reloadActiveDetail">↻ 重试</button>
+            </div>
+
+            <article v-show="!loadingDetail && !detailError" id="dh-article-mount"></article>
+          </div>
+
+          <div v-if="!loadingDetail && !detailError" class="sp-reader-footer-hint">
+            <button type="button" class="sp-pill-btn" @click="swipeDetail(-1)">
+              {{ detailSource === 'recommend' && detailCursor === 0 ? '🎲 随一条新的' : '← 上一条' }}
+            </button>
+            <span class="sp-hide-xs">支持左右滑动切条 · 上下滑看正文</span>
+            <button type="button" class="sp-pill-btn accent" @click="swipeDetail(1)">
+              {{ detailSource === 'recommend' && detailCursor >= detailList.length - 1 ? '⚡ 再刷 10 条 →' : '下一条 →' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 复用一体式有声书播放器（仅详情层打开时挂载） -->
+      <div
+        v-if="ttsBarOpen"
+        class="dh-tts-dock-wrap"
+        :class="{
+          minimized: ttsMinimized && !ttsPipOpen,
+          'dock-left': ttsDockMode === 'left' && !ttsMinimized && !ttsPipOpen,
+          'pip-active': ttsPipOpen,
+          'caret-dragging': ttsDragging
+        }"
+      >
+        <div v-if="ttsPipOpen" class="dh-tts-pip-placeholder">
+          <span class="dh-tts-pulse" :class="{ active: ttsPlaying }"></span>
+          <span>置顶悬浮窗播放中</span>
+          <button type="button" class="dh-tts-pill-btn active" style="height:24px;padding:0 8px;font-size:11px;" @click="toggleTtsPip">
+            归位
+          </button>
+        </div>
+
+        <div v-if="ttsMinimized && !ttsPipOpen" class="dh-tts-mini-pill">
+          <button type="button" class="dh-tts-play-circle mini" @click="toggleTtsPlay" :aria-label="ttsPlaying ? '暂停' : '播放'">
+            {{ ttsPlaying ? '⏸' : '▶' }}
+          </button>
+          <button type="button" class="dh-tts-mini-info" @click="scrollToActiveScan" title="定位回正文">
+            <span class="dh-tts-pulse" :class="{ active: ttsPlaying }"></span>
+            <span class="dh-tts-mini-text">{{ ttsCaptionText || ttsCurrentLine }}</span>
+          </button>
+          <span class="dh-tts-time-mono">{{ ttsTimeCompact }}</span>
+          <button type="button" class="dh-tts-ghost-btn" @click="ttsMinimized = false" title="展开播放器">▴</button>
+          <button type="button" class="dh-tts-ghost-btn" @click="toggleTtsBar" title="关闭听书">✕</button>
+        </div>
+
+        <div v-show="!ttsMinimized || ttsPipOpen" id="dh-tts-bar-host" class="dh-tts-bar" :class="{ 'lyrics-open': ttsLyricsOpen }">
+          <div v-if="ttsLyricsOpen" class="dh-tts-lyrics-panel">
+            <div class="dh-tts-lyrics-head">
+              <span class="dh-tts-lyrics-title">全章歌词 · 点击任意句跳转（{{ ttsLyricsItems.length }} 句）</span>
+              <button type="button" class="dh-tts-ghost-btn" @click="toggleTtsLyrics" title="收起歌词面板">▾</button>
+            </div>
+            <div id="dh-tts-lyrics-list" class="dh-tts-lyrics-list" @scroll.passive="onLyricsListScroll">
+              <button
+                v-for="item in ttsLyricsItems"
+                :key="item.index"
+                type="button"
+                class="dh-tts-lyric-row"
+                :class="{ active: item.index === ttsActiveLyricIndex, heading: item.isHeading }"
+                @click="jumpToLyricItem(item)"
+              >
+                <span class="dh-tts-lyric-idx">{{ item.timeLabel }}</span>
+                <span class="dh-tts-lyric-txt">{{ item.text }}</span>
+              </button>
+            </div>
+          </div>
+
+          <button
+            v-if="(ttsShowCaption || ttsPipOpen) && (ttsCaptionText || ttsCurrentLine)"
+            type="button"
+            class="dh-tts-caption-inline"
+            @click="scrollToActiveScan"
+          >
+            <span class="dh-tts-caption-dot" :class="{ active: ttsPlaying }"></span>
+            <span class="dh-tts-caption-line">{{ ttsCaptionText || ttsCurrentLine }}</span>
+            <span class="dh-tts-caption-locate">定位</span>
+          </button>
+
+          <div class="dh-tts-top">
+            <button type="button" class="dh-tts-now-info" @click="scrollToActiveScan">
+              <span class="dh-tts-mode-pill" :class="{ exact: ttsHasExactMeta }">
+                {{ ttsMode === 'repo-audio' ? (ttsHasExactMeta ? '精准' : '音频') : '朗读' }}
+              </span>
+              <span class="dh-tts-subtitle">{{ ttsActiveChapterTitle || (activeDetailItem ? activeDetailItem.title : '') }}</span>
+            </button>
+            <div class="dh-tts-top-right">
+              <span class="dh-tts-time-mono">{{ ttsTimeCompact }}</span>
+              <button type="button" class="dh-tts-ghost-btn dh-tts-mini-toggle-btn" @click="ttsMinimized = true" title="收起">▾</button>
+              <button type="button" class="dh-tts-ghost-btn" @click="toggleTtsBar" title="关闭听书">✕</button>
+            </div>
+          </div>
+
+          <div
+            v-if="ttsMode === 'repo-audio' && ttsAudioDuration > 0"
+            class="dh-bili-progress-wrap"
+            @pointerdown.stop.prevent="onProgressPointerDown"
+            @pointermove="onProgressPointerMove"
+            @pointerleave="onProgressPointerLeave"
+          >
+            <div v-if="ttsProgHover" class="dh-bili-hover-tip" :style="{ left: ttsProgHover.leftPct + '%' }">
+              {{ ttsProgHover.title ? (ttsProgHover.title + ' · ') : '' }}{{ ttsProgHover.timeLabel }}
+            </div>
+            <div class="dh-bili-track">
+              <div
+                v-for="(seg, sIdx) in ttsProgressSegments"
+                :key="sIdx"
+                class="dh-bili-seg"
+                :class="{ active: seg.isActive, hovered: ttsProgHover && ttsProgHover.segIdx === sIdx }"
+                :style="{ flexGrow: seg.weight, flexBasis: '0%' }"
+              >
+                <div class="dh-bili-seg-fill" :style="{ width: seg.fillPct + '%' }"></div>
+              </div>
+              <div class="dh-bili-thumb" :style="{ left: ttsProgressPct + '%' }"></div>
+            </div>
+          </div>
+
+          <div class="dh-tts-controls">
+            <div class="dh-tts-side-group left">
+              <button type="button" class="dh-tts-drag-pin-btn" @pointerdown.stop.prevent="onCaretPinDown">
+                <span class="dh-tts-drag-pin-glyph">|▶</span>
+                <span class="dh-tts-btn-label">拖定点</span>
+              </button>
+              <button type="button" class="dh-tts-pill-btn mono" @click="cycleTtsRate">{{ ttsRate }}x</button>
+            </div>
+
+            <div class="dh-tts-transport">
+              <button type="button" class="dh-tts-step-btn" @click="ttsStep(-1)">{{ ttsMode === 'repo-audio' ? '-15s' : '⏮' }}</button>
+              <button type="button" class="dh-tts-play-circle" @click="toggleTtsPlay">{{ ttsPlaying ? '⏸' : '▶' }}</button>
+              <button type="button" class="dh-tts-step-btn" @click="ttsStep(1)">{{ ttsMode === 'repo-audio' ? '+15s' : '⏭' }}</button>
+            </div>
+
+            <div class="dh-tts-side-group right">
+              <button type="button" class="dh-tts-pill-btn" :class="{ active: ttsLyricsOpen }" @click="toggleTtsLyrics">
+                <span>📜</span><span class="dh-tts-btn-label">词单</span>
+              </button>
+              <button type="button" class="dh-tts-pill-btn" :class="{ active: ttsAutoNext }" @click="ttsAutoNext = !ttsAutoNext">
+                <span>{{ ttsAutoNext ? '🔁' : '1️⃣' }}</span><span class="dh-tts-btn-label">{{ ttsAutoNext ? '连播' : '单条' }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 弹窗 1：选择刷流来源范围 -->
+    <div v-if="scopeModalOpen" class="dh-modal-backdrop" @click.self="scopeModalOpen = false">
+      <div class="dh-modal" style="max-width:460px;">
+        <div class="dh-modal-head">
+          <div style="font-size:16px;font-weight:760;">选择刷流来源</div>
+          <button type="button" class="dh-icon-btn" @click="scopeModalOpen = false">✕</button>
+        </div>
+        <div class="sp-scope-list">
+          <button
+            type="button"
+            class="sp-scope-item"
+            :class="{ active: currentScope === 'all' }"
+            @click="selectScope('all')"
+          >
+            <span>🌐 全部 Sparks 来源</span>
+            <span v-if="currentScope === 'all'">✓</span>
+          </button>
+
+          <div v-if="sparksSources.length === 0" style="padding:14px 10px;font-size:12.5px;color:var(--vp-c-text-3);line-height:1.6;">
+            暂未扫描到以 <code>@</code> 开头的书架或目录。<br />
+            在仓库中新建如 <code>@sparks</code> 的目录并放入 <code>.md</code> 即可被 Sparks 独立捞取（显示时自动隐藏 <code>@</code>）。
+          </div>
+
+          <template v-for="src in sparksSources" :key="src.wsId">
+            <button
+              type="button"
+              class="sp-scope-item"
+              :class="{ active: currentScope === ('ws:' + src.wsId) }"
+              @click="selectScope('ws:' + src.wsId)"
+            >
+              <span>{{ src.kind === 'github' ? '🔒' : '📁' }} {{ src.wsName }}</span>
+              <span class="sp-tab-count">{{ src.totalCount }} {{ currentScope === ('ws:' + src.wsId) ? '✓' : '' }}</span>
+            </button>
+
+            <button
+              v-for="grp in (src.groups || [])"
+              :key="src.wsId + '::' + grp.id"
+              type="button"
+              class="sp-scope-item sub"
+              :class="{ active: currentScope === ('group:' + src.wsId + '::' + grp.id) }"
+              @click="selectScope('group:' + src.wsId + '::' + grp.id)"
+            >
+              <span>· {{ grp.name }}</span>
+              <span class="sp-tab-count">{{ grp.count }} {{ currentScope === ('group:' + src.wsId + '::' + grp.id) ? '✓' : '' }}</span>
+            </button>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- 弹窗 2：轻量 Token 设置 -->
+    <div v-if="settingsModalOpen" class="dh-modal-backdrop" @click.self="settingsModalOpen = false">
+      <div class="dh-modal" style="max-width:480px;">
+        <div class="dh-modal-head">
+          <div style="font-size:16px;font-weight:760;">Sparks 设置</div>
+          <button type="button" class="dh-icon-btn" @click="settingsModalOpen = false">✕</button>
+        </div>
+        <div class="ec-card" style="margin:0 0 12px;padding:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;">
+            <span style="font-size:13px;font-weight:700;">全局 GitHub Token</span>
+            <button v-if="hasSiblingToken" type="button" class="dh-icon-btn primary" style="height:26px;font-size:11.5px;" @click="reuseSiblingToken">
+              复用同源 Token
+            </button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input
+              :type="showTokenPlain ? 'text' : 'password'"
+              class="dh-input"
+              style="flex:1 1 190px;font-family:var(--vp-font-family-mono);"
+              v-model="globalToken"
+              placeholder="github_pat_..."
+            />
+            <button type="button" class="dh-icon-btn" @click="showTokenPlain = !showTokenPlain">
+              {{ showTokenPlain ? '隐藏' : '显示' }}
+            </button>
+            <button type="button" class="dh-icon-btn primary" @click="saveGlobalToken">
+              保存并刷新
+            </button>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--vp-c-text-3);">
+          <span>增删仓库或本地文件夹请前往文档库</span>
+          <a href="./index.html" class="sp-pill-btn hub-switch">📚 打开文档库</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 非阻塞 Toast 提示 -->
+    <div v-if="toastText" class="dh-toast" :class="toastTone">
+      {{ toastText }}
+    </div>
+  </div>
+
+  <!-- 运行时依赖（复用 Doc Hub 唯一排版、SFC 编译与听书引擎） -->
+  <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/typescript@5.6.3/lib/typescript.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vue3-sfc-loader@0.9.5/dist/vue3-sfc-loader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/languages/csharp.min.js"></script>
+
+  <script src="./js/core/github.js?v=28"></script>
+  <script src="./js/core/parser.js?v=29"></script>
+  <script src="./js/core/store.js?v=28"></script>
+  <script src="./js/tts/cleaner.js?v=28"></script>
+  <script src="./js/tts/dom-mapper.js?v=28"></script>
+  <script src="./js/tts/timeline.js?v=28"></script>
+  <script src="./js/tts/pip-window.js?v=28"></script>
+  <script src="./js/tts/player-controller.js?v=28"></script>
+  <script src="./js/reader/builtin-components.js?v=28"></script>
+  <script src="./js/reader/sfc-loader.js?v=28"></script>
+  <script src="./js/feed/feed-window.js?v=29"></script>
+  <script src="./js/feed/feed-store.js?v=29"></script>
+  <script>
+    (function () {
+      if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('.googleusercontent.com')) {
+        navigator.serviceWorker.register('./sw.js').catch(function () {});
+      }
+    })();
+  </script>
+  <script src="./js/feed/feed-app.js?v=29"></script>
+</body>
+</html>

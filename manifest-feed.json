@@ -1,0 +1,17 @@
+{
+  "name": "Doc Sparks · 随手刷知识流",
+  "short_name": "Doc Sparks",
+  "description": "沉浸式知识流阅读器，支持随机抽样、50 条滑动窗口、虚拟列表、收藏与浏览历史",
+  "start_url": "./feed.html",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#f59e0b",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

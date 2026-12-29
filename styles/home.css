@@ -713,3 +713,22 @@ html.dark .dh-book-card:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.40); }
     padding: 11px 10px;
   }
 }
+
+/* 切换到独立 Doc Sparks 刷流界面的醒目胶囊入口 */
+.dh-sparks-entry {
+  text-decoration: none;
+  border-color: rgba(217, 119, 6, 0.36);
+  background: rgba(217, 119, 6, 0.10);
+  color: #d97706;
+  font-weight: 700;
+}
+html.dark .dh-sparks-entry {
+  border-color: rgba(251, 191, 36, 0.40);
+  background: rgba(251, 191, 36, 0.14);
+  color: #fbbf24;
+}
+.dh-sparks-entry:hover {
+  border-color: rgba(245, 158, 11, 0.72);
+  background: rgba(245, 158, 11, 0.20);
+  color: #f59e0b;
+}

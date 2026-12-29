@@ -8,6 +8,16 @@
     return String(p || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   }
 
+  function hasAtPrefix(str) {
+    return /^@/.test(String(str || '').trim());
+  }
+
+  function stripAtPrefix(str) {
+    var s = String(str || '').trim();
+    var stripped = s.replace(/^@+\s*/, '');
+    return stripped || s;
+  }
+
   var IGNORED_DIR_NAMES = {
     '.vitepress': 1, 'node_modules': 1, '_archive': 1, '_shared': 1,
     '_audio': 1, 'tools': 1, 'scripts': 1, 'assets': 1, 'images': 1, 'public': 1, '.git': 1
@@ -115,8 +125,9 @@
     }
 
     function friendlyBookTitle(rawName) {
-      if (/^modules$/i.test(rawName)) return '模块导读';
-      return rawName;
+      var clean = stripAtPrefix(rawName);
+      if (/^modules$/i.test(clean)) return '模块导读';
+      return clean;
     }
 
     var configFiles = tree.filter(function (n) {
@@ -477,8 +488,8 @@
       if (!byGroup[groupName]) byGroup[groupName] = { items: [], subMap: {} };
       var fileBase = parts[parts.length - 1];
       var label = fileBase === 'index'
-        ? (parts.length > 1 ? parts[parts.length - 2] + ' 首页' : '首页导览')
-        : fileBase;
+        ? (parts.length > 1 ? stripAtPrefix(parts[parts.length - 2]) + ' 首页' : '首页导览')
+        : stripAtPrefix(fileBase);
       var entry = { text: label, link: '/' + noExt };
       if (subName) {
         if (!byGroup[groupName].subMap[subName]) byGroup[groupName].subMap[subName] = [];
@@ -490,9 +501,9 @@
     return Object.keys(byGroup).map(function (k) {
       var g = byGroup[k];
       var subGroups = Object.keys(g.subMap).map(function (sk) {
-        return { text: sk, items: g.subMap[sk] };
+        return { text: stripAtPrefix(sk), items: g.subMap[sk] };
       });
-      return { text: k, items: g.items, subGroups: subGroups };
+      return { text: stripAtPrefix(k), items: g.items, subGroups: subGroups };
     });
   }
 
@@ -955,6 +966,8 @@
   root.DocHubParser = {
     normalizePath: normalizePath,
     normalizeRouteLink: normalizeRouteLink,
+    hasAtPrefix: hasAtPrefix,
+    stripAtPrefix: stripAtPrefix,
     isIgnoredSegment: isIgnoredSegment,
     isIgnoredPath: isIgnoredPath,
     extractShelfRaw: extractShelfRaw,

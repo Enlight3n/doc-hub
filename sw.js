@@ -1,16 +1,18 @@
 /* Doc Hub · sw.js — 轻量静态外壳缓存（仅管理同源静态外壳，第三方 CDN 与 GitHub API 永不拦截） */
-var CACHE_NAME = 'dochub-shell-v28';
+var CACHE_NAME = 'dochub-shell-v29';
 var SHELL_ASSETS = [
   './',
   './index.html',
   './book.html',
+  './feed.html',
   './favicon.svg',
   './styles/base.css?v=28',
-  './styles/home.css?v=28',
+  './styles/home.css?v=29',
   './styles/reader.css?v=28',
   './styles/tts.css?v=28',
+  './styles/feed.css?v=29',
   './js/core/github.js?v=28',
-  './js/core/parser.js?v=28',
+  './js/core/parser.js?v=29',
   './js/core/store.js?v=28',
   './js/tts/cleaner.js?v=28',
   './js/tts/dom-mapper.js?v=28',
@@ -20,8 +22,12 @@ var SHELL_ASSETS = [
   './js/reader/builtin-components.js?v=28',
   './js/reader/sfc-loader.js?v=28',
   './js/reader/reader.js?v=28',
-  './js/home.js?v=28',
-  './manifest.json'
+  './js/feed/feed-window.js?v=29',
+  './js/feed/feed-store.js?v=29',
+  './js/feed/feed-app.js?v=29',
+  './js/home.js?v=29',
+  './manifest.json',
+  './manifest-feed.json'
 ];
 
 self.addEventListener('install', function (event) {

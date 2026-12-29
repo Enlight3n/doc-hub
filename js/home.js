@@ -245,6 +245,16 @@
 
         /* ---------------- 展示辅助 ---------------- */
 
+        function displayWsName(ws) {
+          if (!ws) return '';
+          return Parser.stripAtPrefix ? Parser.stripAtPrefix(ws.name) : (ws.name || '');
+        }
+
+        function displayBookTitle(book) {
+          if (!book) return '';
+          return Parser.stripAtPrefix ? Parser.stripAtPrefix(book.name) : (book.name || '');
+        }
+
         function wsIcon(ws) {
           if (!ws) return '📁';
           if (ws.kind === 'local-server') return '💻';
@@ -773,6 +783,8 @@
           toggleShelfCollapse: toggleShelfCollapse,
           bookShelfLabel: bookShelfLabel,
           bookCardPathFallback: bookCardPathFallback,
+          displayWsName: displayWsName,
+          displayBookTitle: displayBookTitle,
           wsIcon: wsIcon,
           wsKindLabel: wsKindLabel,
           wsMetaLabel: wsMetaLabel,
