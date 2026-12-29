@@ -8,8 +8,8 @@
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="apple-touch-icon" href="./favicon.svg" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles/base.css" />
-  <link rel="stylesheet" href="./styles/home.css" />
+  <link rel="stylesheet" href="./styles/base.css?v=28" />
+  <link rel="stylesheet" href="./styles/home.css?v=28" />
   <style>
     [v-cloak] { display: none !important; }
   </style>
@@ -556,9 +556,9 @@
 
   <!-- 主页轻量依赖：仅 Vue 3 + 共享数据层（不加载 Markdown / TypeScript / KaTeX / 高亮 / 听书） -->
   <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
-  <script src="./js/core/github.js"></script>
-  <script src="./js/core/parser.js"></script>
-  <script src="./js/core/store.js"></script>
+  <script src="./js/core/github.js?v=28"></script>
+  <script src="./js/core/parser.js?v=28"></script>
+  <script src="./js/core/store.js?v=28"></script>
   <script>
     (function () {
       if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('.googleusercontent.com')) {
@@ -566,6 +566,6 @@
       }
     })();
   </script>
-  <script src="./js/home.js"></script>
+  <script src="./js/home.js?v=28"></script>
 </body>
 </html>

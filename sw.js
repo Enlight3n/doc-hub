@@ -1,33 +1,36 @@
-/* Doc Hub · sw.js — 轻量静态外壳缓存（GitHub API 请求永不拦截，交由 IndexedDB 按 Blob SHA 精确管理） */
-var CACHE_NAME = 'dochub-shell-v27';
+/* Doc Hub · sw.js — 轻量静态外壳缓存（仅管理同源静态外壳，第三方 CDN 与 GitHub API 永不拦截） */
+var CACHE_NAME = 'dochub-shell-v28';
 var SHELL_ASSETS = [
   './',
   './index.html',
   './book.html',
   './favicon.svg',
-  './styles/base.css',
-  './styles/home.css',
-  './styles/reader.css',
-  './styles/tts.css',
-  './js/core/github.js',
-  './js/core/parser.js',
-  './js/core/store.js',
-  './js/tts/cleaner.js',
-  './js/tts/dom-mapper.js',
-  './js/tts/timeline.js',
-  './js/tts/pip-window.js',
-  './js/tts/player-controller.js',
-  './js/reader/builtin-components.js',
-  './js/reader/sfc-loader.js',
-  './js/reader/reader.js',
-  './js/home.js',
+  './styles/base.css?v=28',
+  './styles/home.css?v=28',
+  './styles/reader.css?v=28',
+  './styles/tts.css?v=28',
+  './js/core/github.js?v=28',
+  './js/core/parser.js?v=28',
+  './js/core/store.js?v=28',
+  './js/tts/cleaner.js?v=28',
+  './js/tts/dom-mapper.js?v=28',
+  './js/tts/timeline.js?v=28',
+  './js/tts/pip-window.js?v=28',
+  './js/tts/player-controller.js?v=28',
+  './js/reader/builtin-components.js?v=28',
+  './js/reader/sfc-loader.js?v=28',
+  './js/reader/reader.js?v=28',
+  './js/home.js?v=28',
   './manifest.json'
 ];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(SHELL_ASSETS);
+      var requests = SHELL_ASSETS.map(function (u) {
+        return new Request(u, { cache: 'reload' });
+      });
+      return cache.addAll(requests);
     }).then(function () {
       return self.skipWaiting();
     })
@@ -47,19 +50,25 @@ self.addEventListener('activate', function (event) {
 });
 
 self.addEventListener('fetch', function (event) {
-  var url = event.request.url;
-  if (event.request.method !== 'GET' || url.indexOf('api.github.com') !== -1) {
+  var req = event.request;
+  var url = req.url;
+  if (req.method !== 'GET' || url.indexOf(self.location.origin) !== 0) {
+    return;
+  }
+  if (req.cache === 'only-if-cached' && req.mode !== 'same-origin') {
     return;
   }
   event.respondWith(
-    fetch(event.request).then(function (res) {
-      if (res && res.status === 200 && url.indexOf(self.location.origin) === 0) {
+    fetch(req).then(function (res) {
+      if (res && res.status === 200) {
         var clone = res.clone();
-        caches.open(CACHE_NAME).then(function (c) { c.put(event.request, clone); });
+        caches.open(CACHE_NAME).then(function (c) { c.put(req, clone); });
       }
       return res;
     }).catch(function () {
-      return caches.match(event.request, { ignoreSearch: true });
+      return caches.match(req, { ignoreSearch: true }).then(function (hit) {
+        return hit || Response.error();
+      });
     })
   );
 });
