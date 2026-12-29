@@ -148,12 +148,12 @@
         }
 
         function bookCardPathFallback(ws, book) {
-          if (!book || book.description || !book.subpath) return '';
+          if (!book || !book.subpath || book.description || hasShelves.value) return '';
           var leaf = book.subpath.split('/').pop() || '';
           if (!leaf || normalizeNameCompare(leaf) === normalizeNameCompare(book.name)) {
             return '';
           }
-          return '/' + (hasShelves.value ? leaf : book.subpath);
+          return '/' + book.subpath;
         }
 
         var filteredBooks = Vue.computed(function () {

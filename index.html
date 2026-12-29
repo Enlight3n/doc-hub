@@ -341,8 +341,7 @@
                       <span class="dh-book-card-open-tag">新标签页 ↗</span>
                     </div>
                     <div class="dh-book-card-title">{{ book.name }}</div>
-                    <div v-if="book.description" class="dh-book-card-desc">{{ book.description }}</div>
-                    <div v-else-if="bookCardPathFallback(activeWorkspace, book)" class="dh-book-card-path">{{ bookCardPathFallback(activeWorkspace, book) }}</div>
+                    <div v-if="bookCardPathFallback(activeWorkspace, book)" class="dh-book-card-path">{{ bookCardPathFallback(activeWorkspace, book) }}</div>
                     <div class="dh-book-card-foot">
                       <span class="dh-book-card-resume">{{ bookProgressHint(book.id) }}</span>
                       <span class="dh-book-card-arrow">阅读 →</span>
@@ -401,8 +400,7 @@
                     <span class="dh-book-card-open-tag">新标签页 ↗</span>
                   </div>
                   <div class="dh-book-card-title">{{ book.name }}</div>
-                  <div v-if="book.description" class="dh-book-card-desc">{{ book.description }}</div>
-                  <div v-else-if="bookCardPathFallback(activeWorkspace, book)" class="dh-book-card-path">{{ bookCardPathFallback(activeWorkspace, book) }}</div>
+                  <div v-if="bookCardPathFallback(activeWorkspace, book)" class="dh-book-card-path">{{ bookCardPathFallback(activeWorkspace, book) }}</div>
                   <div class="dh-book-card-foot">
                     <span class="dh-book-card-resume">{{ bookProgressHint(book.id) }}</span>
                     <span class="dh-book-card-arrow">阅读 →</span>

@@ -137,6 +137,56 @@ html, body {
   overflow-x: clip;
 }
 
+/* Subtle Thin Scrollbars for Internal Panels */
+.dh-sidebar-scroll,
+.dh-aside,
+.dh-ws-list,
+.dh-toc-fab-panel-list,
+.dh-modal {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 138, 0.24) transparent;
+}
+.dh-sidebar-scroll:hover,
+.dh-aside:hover,
+.dh-ws-list:hover {
+  scrollbar-color: rgba(128, 128, 138, 0.42) transparent;
+}
+.dh-sidebar-scroll::-webkit-scrollbar,
+.dh-aside::-webkit-scrollbar,
+.dh-ws-list::-webkit-scrollbar,
+.dh-toc-fab-panel-list::-webkit-scrollbar,
+.dh-modal::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.dh-sidebar-scroll::-webkit-scrollbar-track,
+.dh-aside::-webkit-scrollbar-track,
+.dh-ws-list::-webkit-scrollbar-track,
+.dh-toc-fab-panel-list::-webkit-scrollbar-track,
+.dh-modal::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dh-sidebar-scroll::-webkit-scrollbar-thumb,
+.dh-aside::-webkit-scrollbar-thumb,
+.dh-ws-list::-webkit-scrollbar-thumb,
+.dh-toc-fab-panel-list::-webkit-scrollbar-thumb,
+.dh-modal::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(128, 128, 138, 0.18);
+}
+.dh-sidebar-scroll:hover::-webkit-scrollbar-thumb,
+.dh-aside:hover::-webkit-scrollbar-thumb,
+.dh-ws-list:hover::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 138, 0.38);
+}
+.dh-sidebar-scroll::-webkit-scrollbar-thumb:hover,
+.dh-aside::-webkit-scrollbar-thumb:hover,
+.dh-ws-list::-webkit-scrollbar-thumb:hover,
+.dh-toc-fab-panel-list::-webkit-scrollbar-thumb:hover,
+.dh-modal::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 138, 0.56);
+}
+
 /* Top Navigation Bar */
 .dh-topbar {
   position: sticky;

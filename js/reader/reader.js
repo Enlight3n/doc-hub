@@ -11,6 +11,105 @@
   var TtsController = root.DocHubTtsController;
   var SfcLoader = root.DocHubSfcLoader;
 
+  var VOL_KICKER_RE = /^(第?[零一二三四五六七八九十百\d]+[卷篇部章辑回]|[卷篇部章辑]\s*[零一二三四五六七八九十百\d]+|(?:前置|先导|导论|导读|基础|进阶|核心|实战|造轮子|终)[篇卷章]|附录[零一二三四五六七八九十\dA-Za-z]*)\s*(?:[：:]|\s*·\s*)(.+)$/;
+  var GROUP_TAIL_COUNT_RE = /^(.+?)\s*·\s*(\d+)\s*[篇首讲章]$/;
+  var EMBEDDED_COUNT_RE = /\d+\s*[篇首讲章]/;
+  var ITEM_DOT_SEP_RE = /^(\d{1,4}(?:[.-]\d{1,2})?)\s*·\s*(.+)$/;
+  var ITEM_SECTION_NUM_RE = /^(\d{1,2}\.\d{1,2})\s+(.+)$/;
+  var ITEM_ORDINAL_DOT_RE = /^(\d{1,3})\.\s+(.+)$/;
+
+  function padSingleDigit(numStr) {
+    return /^\d$/.test(numStr) ? ('0' + numStr) : numStr;
+  }
+
+  function splitGroupHeading(rawText) {
+    var text = String(rawText || '').trim();
+    var explicitCount = '';
+    var tailMatch = text.match(GROUP_TAIL_COUNT_RE);
+    if (tailMatch) {
+      text = tailMatch[1].trim();
+      explicitCount = tailMatch[2];
+    }
+    var m = text.match(VOL_KICKER_RE);
+    if (m) {
+      return {
+        kicker: m[1].replace(/\s+/g, ''),
+        title: m[2].trim(),
+        explicitCount: explicitCount,
+        hasEmbeddedCount: EMBEDDED_COUNT_RE.test(m[2])
+      };
+    }
+    return {
+      kicker: '',
+      title: text,
+      explicitCount: explicitCount,
+      hasEmbeddedCount: EMBEDDED_COUNT_RE.test(text)
+    };
+  }
+
+  function splitChapterItem(rawText, rawLink) {
+    var text = String(rawText || '').trim();
+    var m = text.match(ITEM_DOT_SEP_RE);
+    if (m) return { displayNum: padSingleDigit(m[1]), displayLabel: m[2].trim() };
+    m = text.match(ITEM_SECTION_NUM_RE);
+    if (m) return { displayNum: m[1], displayLabel: m[2].trim() };
+    m = text.match(ITEM_ORDINAL_DOT_RE);
+    if (m) return { displayNum: padSingleDigit(m[1]), displayLabel: m[2].trim() };
+
+    var cleanLink = String(rawLink || '').replace(/\/+$/, '');
+    var leaf = cleanLink.split('/').pop() || '';
+    if (leaf && !/^(?:index|readme)$/i.test(leaf)) {
+      var lm = leaf.match(/^(\d{1,4})[-_]/);
+      if (lm) return { displayNum: padSingleDigit(lm[1]), displayLabel: text };
+    }
+    return { displayNum: '', displayLabel: text };
+  }
+
+  function decorateSidebarNode(node) {
+    var routeSet = {};
+    var itemCount = 0;
+    var items = (node.items || []).map(function (it) {
+      var link = Parser.normalizeRouteLink(it.link);
+      var parsed = splitChapterItem(it.text, link);
+      if (link && !routeSet[link]) {
+        routeSet[link] = true;
+        itemCount++;
+      }
+      return {
+        text: it.text,
+        link: link,
+        displayNum: parsed.displayNum,
+        displayLabel: parsed.displayLabel
+      };
+    });
+    var subGroups = (node.subGroups || []).map(function (sg) {
+      var child = decorateSidebarNode(sg);
+      Object.keys(child.routeSet).forEach(function (rk) {
+        if (!routeSet[rk]) {
+          routeSet[rk] = true;
+          itemCount++;
+        }
+      });
+      return child;
+    });
+    var head = splitGroupHeading(node.text);
+    var displayCount = head.explicitCount || (!head.hasEmbeddedCount && itemCount > 1 ? String(itemCount) : '');
+    return {
+      text: node.text,
+      collapsed: Boolean(node.collapsed),
+      displayKicker: head.kicker,
+      displayTitle: head.title,
+      displayCount: displayCount,
+      routeSet: routeSet,
+      items: items,
+      subGroups: subGroups
+    };
+  }
+
+  function decorateSidebarTree(rawGroups) {
+    return (rawGroups || []).map(decorateSidebarNode);
+  }
+
   function startReaderApp() {
     var bootEl = document.getElementById('dh-boot-fallback');
     if (!root.Vue) {
@@ -123,6 +222,60 @@
             next: (idx >= 0 && idx < list.length - 1) ? list[idx + 1] : null
           };
         });
+
+        var activeChapterOrdinal = Vue.computed(function () {
+          var idx = flatChapters.value.findIndex(function (c) { return c.link === currentRoute.value; });
+          return idx >= 0 ? (idx + 1) : 0;
+        });
+
+        var allGroupsCollapsed = Vue.computed(function () {
+          var groups = sidebarGroups.value || [];
+          return groups.length > 0 && groups.every(function (g) { return Boolean(g.collapsed); });
+        });
+
+        function expandAncestorsForRoute(groups, route) {
+          if (!route || !Array.isArray(groups)) return;
+          groups.forEach(function (g) {
+            if (g.routeSet && g.routeSet[route]) {
+              g.collapsed = false;
+              if (g.subGroups && g.subGroups.length) expandAncestorsForRoute(g.subGroups, route);
+            }
+          });
+        }
+
+        function scrollActiveNavIntoView(smooth) {
+          var container = document.querySelector('.dh-sidebar-scroll');
+          if (!container) return;
+          var activeEl = container.querySelector('.dh-nav-tree-item.active');
+          if (!activeEl) return;
+          var cRect = container.getBoundingClientRect();
+          if (cRect.height <= 0) return;
+          var aRect = activeEl.getBoundingClientRect();
+          var pad = 44;
+          if (aRect.top >= cRect.top + pad && aRect.bottom <= cRect.bottom - pad) return;
+          var targetTop = container.scrollTop + (aRect.top - cRect.top) - (cRect.height * 0.34);
+          container.scrollTo({ top: Math.max(0, targetTop), behavior: smooth ? 'smooth' : 'auto' });
+        }
+
+        function toggleAllGroups() {
+          var shouldCollapse = !allGroupsCollapsed.value;
+          function applyCollapse(list) {
+            (list || []).forEach(function (g) {
+              g.collapsed = shouldCollapse;
+              if (!shouldCollapse && g.subGroups && g.subGroups.length) applyCollapse(g.subGroups);
+            });
+          }
+          applyCollapse(sidebarGroups.value);
+          if (!shouldCollapse) {
+            Vue.nextTick(function () { scrollActiveNavIntoView(true); });
+          }
+        }
+
+        function locateCurrentChapter() {
+          drawerTab.value = 'chapters';
+          expandAncestorsForRoute(sidebarGroups.value, currentRoute.value);
+          Vue.nextTick(function () { scrollActiveNavIntoView(true); });
+        }
 
         var filteredChapters = Vue.computed(function () {
           var q = searchQuery.value.trim().toLowerCase();
@@ -400,6 +553,7 @@
             tts.resetForChapter();
 
             currentRoute.value = normalized;
+            expandAncestorsForRoute(sidebarGroups.value, normalized);
             Store.saveLastRoute(book.id, normalized);
             updateReaderUrlAndTitle(normalized);
 
@@ -416,6 +570,7 @@
             });
 
             Vue.nextTick(function () {
+              scrollActiveNavIntoView(false);
               if (hashAnchor) setTimeout(function () { scrollToAnchor(hashAnchor); }, 60);
               else window.scrollTo({ top: 0, behavior: 'smooth' });
             });
@@ -500,10 +655,10 @@
               var cfgText = await Store.fetchWorkspaceFileText(ws, configNode, globalToken.value, activeFsHandle, Boolean(forceRefresh));
               var parsedCfg = Parser.parseVitePressConfig(cfgText, mdRelPaths);
               bookTitle.value = parsedCfg.title || book.name;
-              sidebarGroups.value = parsedCfg.sidebar;
+              sidebarGroups.value = decorateSidebarTree(parsedCfg.sidebar);
             } else {
               bookTitle.value = book.name;
-              sidebarGroups.value = Parser.parseVitePressConfig('', mdRelPaths).sidebar;
+              sidebarGroups.value = decorateSidebarTree(Parser.parseVitePressConfig('', mdRelPaths).sidebar);
             }
 
             activeBookCtx.customComponents = sfc.registerRepoComponents(ws, book, tree, treeMap);
@@ -731,6 +886,10 @@
           searchQuery: searchQuery,
           filteredChapters: filteredChapters,
           prevNext: prevNext,
+          activeChapterOrdinal: activeChapterOrdinal,
+          allGroupsCollapsed: allGroupsCollapsed,
+          toggleAllGroups: toggleAllGroups,
+          locateCurrentChapter: locateCurrentChapter,
           toastText: toastText,
           toastTone: toastTone,
           hasRepoAudio: hasRepoAudio,
@@ -794,6 +953,25 @@
       }
     });
 
+    function renderChevronSvg(isCollapsed) {
+      return Vue.h('svg', {
+        class: ['dh-nav-chevron', { collapsed: isCollapsed }],
+        width: '12',
+        height: '12',
+        viewBox: '0 0 12 12',
+        fill: 'none',
+        'aria-hidden': 'true'
+      }, [
+        Vue.h('path', {
+          d: 'M3 4.5L6 7.5L9 4.5',
+          stroke: 'currentColor',
+          'stroke-width': '1.6',
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round'
+        })
+      ]);
+    }
+
     app.component('dh-sidebar-node', {
       name: 'DhSidebarNode',
       props: {
@@ -807,28 +985,71 @@
           var node = props.node;
           var isRoot = props.depth === 0;
           var isCollapsed = !!node.collapsed;
+          var hasActive = Boolean(node.routeSet && props.currentRoute && node.routeSet[props.currentRoute]);
+          var kicker = node.displayKicker || '';
+          var title = node.displayTitle || node.text || '';
+          var count = node.displayCount || '';
+
+          var metaCluster = Vue.h('span', { class: 'dh-nav-group-meta' }, [
+            count ? Vue.h('span', { class: 'dh-nav-count' }, count) : null,
+            renderChevronSvg(isCollapsed)
+          ]);
+
+          var headerInner;
+          if (isRoot && kicker) {
+            headerInner = [
+              Vue.h('span', { class: 'dh-nav-kicker-row' }, [
+                Vue.h('span', { class: 'dh-nav-kicker' }, kicker),
+                metaCluster
+              ]),
+              Vue.h('span', { class: 'dh-nav-title-text' }, title)
+            ];
+          } else if (!isRoot && kicker) {
+            headerInner = [
+              Vue.h('span', { class: 'dh-nav-sub-label' }, [
+                Vue.h('span', { class: 'dh-nav-sub-kicker' }, kicker),
+                Vue.h('span', { class: 'dh-nav-title-text' }, title)
+              ]),
+              metaCluster
+            ];
+          } else {
+            headerInner = [
+              Vue.h('span', { class: 'dh-nav-title-text' }, title),
+              metaCluster
+            ];
+          }
+
           var children = [
             Vue.h('button', {
               type: 'button',
-              class: isRoot ? 'dh-nav-group-title dh-nav-collapsible' : 'dh-nav-subgroup-title dh-nav-collapsible',
+              class: [
+                isRoot ? 'dh-nav-group-title' : 'dh-nav-subgroup-title',
+                'dh-nav-collapsible',
+                { 'has-kicker': Boolean(isRoot && kicker), 'is-current': hasActive }
+              ],
               'aria-expanded': isCollapsed ? 'false' : 'true',
               onClick: function () { node.collapsed = !node.collapsed; }
-            }, [
-              Vue.h('span', { class: 'dh-nav-title-text' }, node.text),
-              Vue.h('span', { class: ['dh-nav-chevron', { collapsed: isCollapsed }] }, '▾')
-            ])
+            }, headerInner)
           ];
+
           if (!isCollapsed) {
+            var branchNodes = [];
             (node.items || []).forEach(function (it) {
-              children.push(Vue.h('button', {
+              var itemActive = props.currentRoute === it.link;
+              var num = it.displayNum || '';
+              var label = it.displayLabel || it.text || '';
+              branchNodes.push(Vue.h('button', {
                 key: it.link,
                 type: 'button',
-                class: ['dh-nav-item', { active: props.currentRoute === it.link }],
+                class: ['dh-nav-item', 'dh-nav-tree-item', { active: itemActive, 'has-num': Boolean(num) }],
                 onClick: function () { ctx.emit('select', it.link); }
-              }, it.text));
+              }, [
+                num ? Vue.h('span', { class: 'dh-nav-item-num' }, num) : null,
+                Vue.h('span', { class: 'dh-nav-item-label' }, label)
+              ]));
             });
             (node.subGroups || []).forEach(function (sub, idx) {
-              children.push(Vue.h(Vue.resolveComponent('dh-sidebar-node'), {
+              branchNodes.push(Vue.h(Vue.resolveComponent('dh-sidebar-node'), {
                 key: (sub.text || 'sub') + '-' + idx,
                 node: sub,
                 depth: props.depth + 1,
@@ -836,8 +1057,17 @@
                 onSelect: function (link) { ctx.emit('select', link); }
               }));
             });
+            if (branchNodes.length > 0) {
+              children.push(Vue.h('div', { class: 'dh-nav-children' }, branchNodes));
+            }
           }
-          return Vue.h('div', { class: isRoot ? 'dh-nav-group' : 'dh-nav-subgroup' }, children);
+
+          return Vue.h('div', {
+            class: [
+              isRoot ? 'dh-nav-group' : 'dh-nav-subgroup',
+              { 'is-current': hasActive, 'is-collapsed': isCollapsed }
+            ]
+          }, children);
         };
       }
     });

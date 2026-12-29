@@ -117,7 +117,29 @@
             <a v-if="activeWorkspace" :href="homeUrl" :target="homeWindowName" rel="opener" class="dh-sidebar-group-link">
               ← {{ activeWorkspace.name }}
             </a>
-            <div class="dh-sidebar-book-name">{{ displayBookName }}</div>
+            <div class="dh-sidebar-book-name" :title="displayBookName">{{ displayBookName }}</div>
+            <div v-if="flatChapters.length > 0" class="dh-sidebar-meta">
+              <span class="dh-sidebar-progress">
+                <template v-if="activeChapterOrdinal > 0">第 <strong>{{ activeChapterOrdinal }}</strong> / {{ flatChapters.length }} 篇</template>
+                <template v-else>共 {{ flatChapters.length }} 篇</template>
+              </span>
+              <span class="dh-sidebar-tools">
+                <button
+                  v-if="activeChapterOrdinal > 0"
+                  type="button"
+                  class="dh-sidebar-tool-btn"
+                  @click="locateCurrentChapter"
+                  title="展开并滚动到当前阅读章节"
+                >定位</button>
+                <button
+                  v-if="sidebarGroups.length > 1"
+                  type="button"
+                  class="dh-sidebar-tool-btn"
+                  @click="toggleAllGroups"
+                  :title="allGroupsCollapsed ? '展开全部分组' : '折叠全部分组'"
+                >{{ allGroupsCollapsed ? '展开' : '折叠' }}</button>
+              </span>
+            </div>
           </div>
 
           <!-- 中小屏（右侧大纲隐藏时）在抽屉顶部提供「章节目录 / 本页大纲」双切页 -->

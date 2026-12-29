@@ -477,12 +477,12 @@
   --card-border-hover: rgba(16, 185, 129, 0.42);
   position: relative;
   width: 100%;
-  min-height: 152px;
+  min-height: 118px;
   display: flex;
   flex-direction: column;
   text-align: left;
   text-decoration: none;
-  padding: 18px 18px 15px;
+  padding: 15px 17px 13px;
   border-radius: 14px;
   border: 1px solid var(--vp-c-border);
   background: var(--ec-surface);
@@ -560,22 +560,12 @@ html.dark .dh-book-card:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.40); }
 }
 .dh-book-card-badge.demo { background: var(--ec-good-soft); color: var(--ec-good); }
 .dh-book-card-title {
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 720;
-  line-height: 1.38;
-  margin-bottom: 7px;
+  line-height: 1.4;
+  margin-bottom: 12px;
   color: var(--vp-c-text-1);
   overflow-wrap: anywhere;
-}
-.dh-book-card-desc {
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--vp-c-text-2);
-  margin-bottom: 14px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
 }
 .dh-book-card-path {
   font-family: var(--vp-font-family-mono);
