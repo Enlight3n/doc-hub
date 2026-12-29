@@ -884,6 +884,7 @@
           tokenModalOpen: tokenModalOpen,
           showTokenPlain: showTokenPlain,
           searchQuery: searchQuery,
+          flatChapters: flatChapters,
           filteredChapters: filteredChapters,
           prevNext: prevNext,
           activeChapterOrdinal: activeChapterOrdinal,
