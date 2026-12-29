@@ -233,8 +233,51 @@
     return { title: bookTitle, sidebar: groups };
   }
 
+  /* 剥离单/双/无插值反引号字符串与注释（注释替换为空格防拼接绕过，含 ${ 的模板字面量原样保留供安全正则检查） */
+  function stripQuotedStringsForGuard(src) {
+    var out = '';
+    var i = 0;
+    var n = src.length;
+    while (i < n) {
+      var ch = src.charAt(i);
+      var next = src.charAt(i + 1);
+      if (ch === '/' && next === '/') {
+        out += ' ';
+        i += 2;
+        while (i < n && src.charAt(i) !== '\n') i++;
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        out += ' ';
+        i += 2;
+        while (i < n && !(src.charAt(i) === '*' && src.charAt(i + 1) === '/')) i++;
+        i += 2;
+        continue;
+      }
+      if (ch === '\'' || ch === '"' || ch === '`') {
+        var quote = ch;
+        var j = i + 1;
+        var hasTplExpr = false;
+        while (j < n) {
+          var c = src.charAt(j);
+          if (c === '\\') { j += 2; continue; }
+          if (quote === '`' && c === '$' && src.charAt(j + 1) === '{') hasTplExpr = true;
+          if (c === quote) { j++; break; }
+          j++;
+        }
+        out += hasTplExpr ? src.slice(i, j) : '""';
+        i = j;
+        continue;
+      }
+      out += ch;
+      i++;
+    }
+    return out;
+  }
+
   function evalObjectLiteralSafe(literalStr) {
-    if (/\b(?:window|document|fetch|XMLHttpRequest|localStorage|Function|eval)\b/.test(literalStr)) {
+    var codeSkeleton = stripQuotedStringsForGuard(literalStr);
+    if (/\b(?:window|document|globalThis|self|top|parent|frames|fetch|XMLHttpRequest|localStorage|sessionStorage|indexedDB|Function|eval)\b/.test(codeSkeleton)) {
       return null;
     }
     try {
@@ -527,24 +570,111 @@
     return out.join('\n');
   }
 
+  /* 归一化内联 <svg>：
+   * 1. 提取 <style> 内的标签/类规则并按 CSS 层叠优先级（属性 light-dark -> 标签规则 -> 类规则 -> 原有内联 style）合并进元素 style
+   * 2. 移除 <style> 节点（防止被 Vue 3 模板编译器作为副作用标签静默剔除，同时彻底消除同页多 SVG 类名串染）
+   * 3. 将 XML 表现属性中的 light-dark(...) 提升为 CSS style 声明，确保经由 CSS Color 5 引擎随 color-scheme 实时联动亮暗主题
+   * 4. 为根 <svg> 注入 v-pre，防止内部花括号或特殊符号被 Vue 模板误解析 */
+  function normalizeInlineSvg(rawSvg) {
+    var tagRules = [];
+    var classRules = [];
+    var cleaned = String(rawSvg || '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, function (_, cssText) {
+        var pureCss = String(cssText || '').replace(/\/\*[\s\S]*?\*\//g, '');
+        var ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+        var rm;
+        while ((rm = ruleRe.exec(pureCss)) !== null) {
+          var decls = rm[2].trim().replace(/;+\s*$/, '');
+          if (!decls) continue;
+          var selectors = rm[1].split(',');
+          for (var s = 0; s < selectors.length; s++) {
+            var sel = selectors[s].trim();
+            if (!sel) continue;
+            if (sel.charAt(0) === '.' && /^\.[A-Za-z0-9_-]+$/.test(sel)) {
+              classRules.push({ name: sel.slice(1), decls: decls });
+            } else if (/^[A-Za-z][A-Za-z0-9-]*$/.test(sel)) {
+              tagRules.push({ name: sel.toLowerCase(), decls: decls });
+            }
+          }
+        }
+        return '';
+      });
+
+    return cleaned.replace(/<([A-Za-z][A-Za-z0-9-]*)((?:\s+[^\s>"'\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"'=<>`]+))?)*)\s*(\/?)>/g, function (_, tagName, rawAttrs, selfClose) {
+      var lowerTag = tagName.toLowerCase();
+      var attrs = rawAttrs || '';
+      var attrLdDecls = [];
+      var existingStyles = [];
+      var classList = [];
+
+      var classMatch = attrs.match(/\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      if (classMatch) {
+        var clsStr = (classMatch[1] !== undefined ? classMatch[1] : classMatch[2]).trim();
+        if (clsStr) classList = clsStr.split(/\s+/);
+      }
+
+      attrs = attrs.replace(/\s+(fill|stroke|stop-color|flood-color|lighting-color|color)\s*=\s*(?:"(light-dark\([^"]+\))"|'(light-dark\([^']+\))')/gi, function (__, prop, v1, v2) {
+        attrLdDecls.push(prop.toLowerCase() + ': ' + (v1 || v2));
+        return '';
+      });
+
+      attrs = attrs.replace(/\s+style\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, function (__, s1, s2) {
+        var st = (s1 !== undefined ? s1 : s2).trim().replace(/;+\s*$/, '');
+        if (st) existingStyles.push(st);
+        return '';
+      });
+
+      var styleParts = [];
+      for (var a = 0; a < attrLdDecls.length; a++) styleParts.push(attrLdDecls[a]);
+      for (var t = 0; t < tagRules.length; t++) {
+        if (tagRules[t].name === lowerTag) styleParts.push(tagRules[t].decls);
+      }
+      if (classList.length && classRules.length) {
+        for (var c = 0; c < classRules.length; c++) {
+          if (classList.indexOf(classRules[c].name) !== -1) styleParts.push(classRules[c].decls);
+        }
+      }
+      for (var e = 0; e < existingStyles.length; e++) styleParts.push(existingStyles[e]);
+
+      if (lowerTag === 'svg' && !/\bv-pre\b/.test(attrs)) {
+        attrs = ' v-pre' + attrs;
+      }
+      if (styleParts.length) {
+        var merged = styleParts.join('; ').replace(/"/g, '\'');
+        attrs += ' style="' + merged + '"';
+      }
+      return '<' + tagName + attrs + (selfClose ? '/>' : '>');
+    });
+  }
+
   function compileVitePressMarkdown(bodyMd) {
     var fences = [];
-    var step1 = String(bodyMd || '').replace(/```([\w+-]*)\n([\s\S]*?)```/g, function (_, lang, code) {
+    var step1 = String(bodyMd || '').replace(/```([^\n]*)\n([\s\S]*?)```/g, function (_, info, code) {
       var id = fences.length;
-      fences.push({ lang: lang || 'text', code: code });
+      var lang = String(info || '').trim().split(/\s+/)[0] || 'text';
+      fences.push({ lang: lang, code: code });
       return '\n\n@@DH_FENCE_' + id + '@@\n\n';
     });
 
-    var vueTags = [];
-    step1 = extractPascalVueTags(step1, vueTags);
-
-    // 临时保护行内反引号代码，避免 `$x$` 等代码字面量被误解析为数学公式
+    // 临时保护单/多反引号行内代码，避免其中的 <svg>、PascalCase 泛型或 $x$ 被后续阶段误提取
     var inlineCodes = [];
-    step1 = step1.replace(/`[^`\n]+`/g, function (m) {
+    step1 = step1.replace(/(`+)([^\n]+?)\1/g, function (m) {
       var id = inlineCodes.length;
       inlineCodes.push(m);
       return '@@DH_ICODE_' + id + '@@';
     });
+
+    // 隔离并归一化内联 <svg>（避免空行被 CommonMark 截断成 <p>，并内联 <style> 与 light-dark 属性）
+    var svgBlocks = [];
+    step1 = step1.replace(/<svg\b[\s\S]*?<\/svg>/gi, function (rawSvg) {
+      var id = svgBlocks.length;
+      svgBlocks.push(normalizeInlineSvg(rawSvg));
+      return '\n\n@@DH_SVG_' + id + '@@\n\n';
+    });
+
+    var vueTags = [];
+    step1 = extractPascalVueTags(step1, vueTags);
 
     // 提取块级 $$...$$ 与行内 $...$ LaTeX 公式（交由 KaTeX 渲染，strict:false 兼容中文 \text{}）
     var mathItems = [];
@@ -679,6 +809,11 @@
     });
     html = html.replace(/@@DH_VUE_INLINE_(\d+)@@/g, function (_, a) {
       return vueTags[Number(a)] || '';
+    });
+
+    // 还原归一化后的内联 <svg> 图表
+    html = html.replace(/<p>@@DH_SVG_(\d+)@@<\/p>|@@DH_SVG_(\d+)@@/g, function (_, a, b) {
+      return svgBlocks[Number(a !== undefined ? a : b)] || '';
     });
 
     return {

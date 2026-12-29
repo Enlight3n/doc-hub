@@ -68,7 +68,12 @@
       }
     }
 
-    text = text.replace(/```[\w+-]*\n[\s\S]*?```/g, '\n');
+    text = text
+      .replace(/```[^\n]*\n[\s\S]*?```|~~~[^\n]*\n[\s\S]*?~~~/g, '\n')
+      .replace(/<!--[\s\S]*?-->/g, '\n')
+      .replace(/<svg\b[\s\S]*?<\/svg>/gi, '\n')
+      .replace(/<style\b[\s\S]*?<\/style>/gi, '\n')
+      .replace(/<script\b[\s\S]*?<\/script>/gi, '\n');
 
     text = text.replace(/<RefTip\b[\s\S]*?\/>/g, function (tag) {
       var lm = tag.match(/label="([^"]+)"/);
