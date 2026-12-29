@@ -29,21 +29,53 @@
     return false;
   }
 
+  /* 从书籍 subpath 提取所属一级书架原始目录名（单层平铺书或 Unity docs~ 直属子书返回空串 ''） */
+  function extractShelfRaw(subpath, rootSubpath) {
+    var normSub = normalizePath(subpath);
+    var normRoot = normalizePath(rootSubpath);
+    var rel = normSub;
+    if (normRoot && rel.indexOf(normRoot + '/') === 0) {
+      rel = rel.slice(normRoot.length + 1);
+    } else if (normRoot && rel === normRoot) {
+      return '';
+    }
+    if (!rel) return '';
+    var parts = rel.split('/');
+    if (parts.length <= 1) return '';
+    if (/^(?:docs|documentation)~$/i.test(parts[0])) {
+      return parts.length >= 3 ? parts[1] : '';
+    }
+    if (/^assets$/i.test(parts[0]) && /^docs~$/i.test(parts[1] || '')) {
+      return parts.length >= 4 ? parts[2] : '';
+    }
+    return parts[0];
+  }
+
+  /* 去掉书架目录前的排序编号前缀（如 '01-运行时' -> '运行时'），用于界面干净展示 */
+  function formatShelfLabel(shelfRaw) {
+    var s = String(shelfRaw || '').trim();
+    if (!s) return '';
+    return s.replace(/^\d+\s*[-_.]\s*/, '').trim() || s;
+  }
+
   /* 扫描汇总仓或工程文档目录（支持可选 rootSubpath，例如 docs 或 Docs~），两级发现：
    * 1) 所有含 .vitepress/config.* 的独立 VitePress 子书（自动排除 rootSubpath 下 '.' 开头或 '~' 结尾的目录）
-   * 2) 该目录下尚未被 VitePress 子书覆盖、且直接/间接含 .md 的子文件夹（每文件夹一本书） */
+   * 2) 该目录下尚未被 VitePress 子书覆盖、且直接/间接含 .md 的子文件夹（支持两级书架分类父目录） */
   function discoverSubBooksInTree(tree, owner, repo, branch, rootSubpath) {
     var discovered = [];
     var coveredPrefixes = [];
+    var shelfDirSet = {};
     var normRoot = normalizePath(rootSubpath);
     var rootPrefix = normRoot ? (normRoot + '/') : '';
     var defaultGroup = normRoot ? (repo + '/' + normRoot) : repo;
     var accentCycle = ['cobalt', 'emerald', 'amber', 'violet'];
 
-    function pickAccent(name, idx) {
-      if (/GPU|渲染|Shader|Render/i.test(name)) return 'cobalt';
-      if (/ECS|线程|Core|架构|Arch/i.test(name)) return 'emerald';
-      if (/专题|Archive|Notes|模块|modules/i.test(name)) return 'amber';
+    function pickAccent(name, idx, shelfRaw) {
+      var ctx = (shelfRaw ? (shelfRaw + ' ') : '') + (name || '');
+      if (/运行时|虚拟机|编译|热更|JIT|Lua|VM/i.test(ctx)) return 'violet';
+      if (/GPU|渲染|图形|着色|视觉|后处理|特效|Shader|Render/i.test(ctx)) return 'cobalt';
+      if (/设计|行业|典籍|文史|专题|Archive|Notes|模块|modules/i.test(ctx)) return 'amber';
+      if (/ECS|线程|Core|架构|战斗|动画|联机|世界|UI|Arch/i.test(ctx)) return 'emerald';
       return accentCycle[idx % accentCycle.length];
     }
 
@@ -59,11 +91,15 @@
       var bookPrefix = n.path.replace(/\/?\.vitepress\/config\.(?:mts|ts|mjs|js)$/, '');
       var relPrefix = rootPrefix ? bookPrefix.slice(rootPrefix.length) : bookPrefix;
       return !isIgnoredPath(relPrefix);
+    }).sort(function (a, b) {
+      return a.path.localeCompare(b.path, 'zh-CN', { numeric: true });
     });
 
     configFiles.forEach(function (cf, idx) {
       var prefix = cf.path.replace(/\/?\.vitepress\/config\.(?:mts|ts|mjs|js)$/, '');
       var displayName = friendlyBookTitle(prefix ? prefix.split('/').pop() : repo);
+      var shelfRaw = extractShelfRaw(prefix, normRoot);
+      if (shelfRaw) shelfDirSet[shelfRaw] = true;
       coveredPrefixes.push(prefix ? (prefix + '/') : '');
       discovered.push({
         id: 'src_' + repo + '_' + (prefix || 'root').replace(/[^\w\-]/g, '_') + '_' + Date.now().toString(36) + idx,
@@ -73,13 +109,16 @@
         repo: repo,
         branch: branch || 'main',
         subpath: prefix,
-        accent: pickAccent(displayName, idx)
+        accent: pickAccent(displayName, idx, shelfRaw)
       });
     });
 
-    // 二级扫描：rootSubpath 下的直接子文件夹（即使没有 .vitepress/config.mts，也作为独立子书）
-    var subFolderSet = {};
+    // 二级扫描：rootSubpath 下未被覆盖的纯 Markdown 子书（若一级目录是已知书架或纯分类父目录，则下钻一级拆为子书）
+    var topDirDirectMd = {};
+    var topDirSubChildren = {};
+    var directBookSet = {};
     var hasRootMd = false;
+
     tree.forEach(function (n) {
       if (n.type !== 'blob' || !/\.md$/i.test(n.path)) return;
       if (rootPrefix && n.path.indexOf(rootPrefix) !== 0) return;
@@ -97,20 +136,42 @@
       var topDir = parts[0];
       if (!topDir) return;
       if (/^(?:docs|documentation)~$/i.test(topDir) && parts.length >= 3 && parts[1]) {
-        subFolderSet[topDir + '/' + parts[1]] = true;
+        directBookSet[topDir + '/' + parts[1]] = true;
         return;
       }
       if (/^assets$/i.test(topDir) && parts.length >= 4 && /^docs~$/i.test(parts[1]) && parts[2]) {
-        subFolderSet[topDir + '/' + parts[1] + '/' + parts[2]] = true;
+        directBookSet[topDir + '/' + parts[1] + '/' + parts[2]] = true;
         return;
       }
-      subFolderSet[topDir] = true;
+      if (parts.length === 2) {
+        topDirDirectMd[topDir] = true;
+      } else if (parts.length >= 3 && parts[1]) {
+        if (!topDirSubChildren[topDir]) topDirSubChildren[topDir] = {};
+        topDirSubChildren[topDir][parts[1]] = true;
+      }
     });
 
-    var subDirs = Object.keys(subFolderSet).sort();
+    Object.keys(topDirDirectMd).forEach(function (td) {
+      directBookSet[td] = true;
+    });
+    Object.keys(topDirSubChildren).forEach(function (td) {
+      if (topDirDirectMd[td]) return;
+      if (shelfDirSet[td] || /^\d+\s*[-_.]/.test(td)) {
+        Object.keys(topDirSubChildren[td]).forEach(function (child) {
+          directBookSet[td + '/' + child] = true;
+        });
+      } else {
+        directBookSet[td] = true;
+      }
+    });
+
+    var subDirs = Object.keys(directBookSet).sort(function (a, b) {
+      return a.localeCompare(b, 'zh-CN', { numeric: true });
+    });
     subDirs.forEach(function (dirName, idx) {
       var fullSub = normRoot ? (normRoot + '/' + dirName) : dirName;
       var shortTitle = friendlyBookTitle(dirName.split('/').pop() || dirName);
+      var shelfRaw = extractShelfRaw(fullSub, normRoot);
       discovered.push({
         id: 'src_' + repo + '_' + fullSub.replace(/[^\w\-]/g, '_') + '_' + Date.now().toString(36) + '_f' + idx,
         name: shortTitle,
@@ -119,7 +180,7 @@
         repo: repo,
         branch: branch || 'main',
         subpath: fullSub,
-        accent: pickAccent(shortTitle, configFiles.length + idx)
+        accent: pickAccent(shortTitle, configFiles.length + idx, shelfRaw)
       });
     });
 
@@ -835,6 +896,8 @@
     normalizeRouteLink: normalizeRouteLink,
     isIgnoredSegment: isIgnoredSegment,
     isIgnoredPath: isIgnoredPath,
+    extractShelfRaw: extractShelfRaw,
+    formatShelfLabel: formatShelfLabel,
     discoverSubBooksInTree: discoverSubBooksInTree,
     parseVitePressConfig: parseVitePressConfig,
     extractFrontmatter: extractFrontmatter,

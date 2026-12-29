@@ -72,21 +72,51 @@
         </div>
 
         <nav class="dh-ws-list" aria-label="工作空间列表">
-          <button
+          <div
             v-for="ws in workspaces"
             :key="ws.id"
-            type="button"
-            class="dh-ws-item"
-            :class="{ active: activeWorkspaceId === ws.id }"
-            @click="selectWorkspace(ws.id)"
+            class="dh-ws-entry"
           >
-            <span class="dh-ws-item-icon">{{ wsIcon(ws) }}</span>
-            <span class="dh-ws-item-body">
-              <span class="dh-ws-item-name">{{ ws.name }}</span>
-              <span class="dh-ws-item-meta">{{ wsMetaLabel(ws) }}</span>
-            </span>
-            <span class="dh-ws-item-count">{{ (ws.books || []).length }}</span>
-          </button>
+            <button
+              type="button"
+              class="dh-ws-item"
+              :class="{ active: activeWorkspaceId === ws.id }"
+              @click="selectWorkspace(ws.id)"
+            >
+              <span class="dh-ws-item-icon">{{ wsIcon(ws) }}</span>
+              <span class="dh-ws-item-body">
+                <span class="dh-ws-item-name">{{ ws.name }}</span>
+                <span class="dh-ws-item-meta">{{ wsMetaLabel(ws) }}</span>
+              </span>
+              <span class="dh-ws-item-count">{{ (ws.books || []).length }}</span>
+            </button>
+
+            <!-- 当前激活工作空间下的二级书架树 -->
+            <div v-if="activeWorkspaceId === ws.id && hasShelves" class="dh-ws-shelves">
+              <button
+                type="button"
+                class="dh-ws-shelf-item"
+                :class="{ active: !activeShelfKey && !isSearching }"
+                @click="selectShelf('')"
+              >
+                <span class="dh-ws-shelf-dot all"></span>
+                <span class="dh-ws-shelf-name">全部书架</span>
+                <span class="dh-ws-shelf-count">{{ (ws.books || []).length }}</span>
+              </button>
+              <button
+                v-for="shelf in workspaceShelves"
+                :key="shelf.key"
+                type="button"
+                class="dh-ws-shelf-item"
+                :class="{ active: activeShelfKey === shelf.key && !isSearching }"
+                @click="selectShelf(shelf.key)"
+              >
+                <span class="dh-accent-dot" :class="shelf.accent"></span>
+                <span class="dh-ws-shelf-name">{{ shelf.label }}</span>
+                <span class="dh-ws-shelf-count">{{ shelf.books.length }}</span>
+              </button>
+            </div>
+          </div>
         </nav>
 
         <div class="dh-ws-sidebar-foot">
@@ -216,12 +246,39 @@
               >✕</button>
             </div>
             <div class="dh-home-count-note">
-              <span v-if="bookFilterQuery.trim()">匹配 {{ filteredBooks.length }} / {{ (activeWorkspace.books || []).length }} 本书</span>
+              <span v-if="isSearching">全空间匹配 {{ filteredBooks.length }} / {{ (activeWorkspace.books || []).length }} 本书</span>
+              <span v-else-if="hasShelves && activeShelf">{{ activeShelf.label }} · {{ activeShelf.books.length }} 本（共 {{ (activeWorkspace.books || []).length }} 本）</span>
+              <span v-else-if="hasShelves">{{ workspaceShelves.length }} 个书架 · 共 {{ (activeWorkspace.books || []).length }} 本书</span>
               <span v-else>共 {{ (activeWorkspace.books || []).length }} 本书 · 点击在独立网页阅读</span>
             </div>
           </div>
 
-          <!-- 书籍卡片网格 -->
+          <!-- 书架横向胶囊筛选条（多书架空间下桌面与移动端均可一键切换） -->
+          <div v-if="hasShelves && !isSearching" class="dh-shelf-pills" role="tablist" aria-label="书架分类切换">
+            <button
+              type="button"
+              class="dh-shelf-pill"
+              :class="{ active: !activeShelfKey }"
+              @click="selectShelf('')"
+            >
+              <span>全部</span>
+              <span class="dh-shelf-pill-num">{{ (activeWorkspace.books || []).length }}</span>
+            </button>
+            <button
+              v-for="shelf in workspaceShelves"
+              :key="shelf.key"
+              type="button"
+              class="dh-shelf-pill"
+              :class="{ active: activeShelfKey === shelf.key }"
+              @click="selectShelf(shelf.key)"
+            >
+              <span class="dh-accent-dot" :class="shelf.accent"></span>
+              <span>{{ shelf.label }}</span>
+              <span class="dh-shelf-pill-num">{{ shelf.books.length }}</span>
+            </button>
+          </div>
+
+          <!-- 书籍卡片展示区 -->
           <div v-if="filteredBooks.length === 0" class="ec-card" style="text-align:center;padding:34px 18px;">
             <div class="ec-card-title" style="margin-bottom:6px;">
               {{ (activeWorkspace.books || []).length === 0 ? '该工作空间暂未发现书籍' : '没有匹配的书籍' }}
@@ -231,44 +288,127 @@
             </div>
           </div>
 
-          <div v-else class="dh-book-grid">
-            <div
-              v-for="book in filteredBooks"
-              :key="book.id"
-              class="dh-book-card-wrap"
-              :class="{ removable: activeWorkspace.kind !== 'local-server' }"
+          <!-- 模式 A：多书架空间的「全部书架」分区折叠视图 -->
+          <div v-else-if="hasShelves && !activeShelf && !isSearching" class="dh-shelves-stack">
+            <section
+              v-for="shelf in workspaceShelves"
+              :key="shelf.key"
+              class="dh-shelf-section"
+              :class="{ collapsed: isShelfCollapsed(shelf.key) }"
             >
-              <a
-                class="dh-book-card"
-                :class="book.accent || activeWorkspace.accent || 'emerald'"
-                :href="getBookUrl(activeWorkspace, book)"
-                :target="getBookWindowName(activeWorkspace, book)"
-                rel="opener"
-              >
-                <div class="dh-book-card-top">
-                  <span class="dh-accent-dot" :class="book.accent || activeWorkspace.accent || 'emerald'"></span>
-                  <span class="dh-book-card-open-tag">新标签页 ↗</span>
-                </div>
-                <div class="dh-book-card-title">{{ book.name }}</div>
-                <div class="dh-book-card-path">
-                  {{ book.subpath ? ('/' + book.subpath) : '/ (根目录)' }}
-                </div>
-                <div class="dh-book-card-foot">
-                  <span class="dh-book-card-resume">{{ bookProgressHint(book.id) }}</span>
-                  <span class="dh-book-card-arrow">阅读 →</span>
-                </div>
-              </a>
+              <div class="dh-shelf-sec-head">
+                <button
+                  type="button"
+                  class="dh-shelf-sec-toggle"
+                  @click="toggleShelfCollapse(shelf.key)"
+                  :aria-expanded="!isShelfCollapsed(shelf.key)"
+                >
+                  <span class="dh-shelf-chevron">{{ isShelfCollapsed(shelf.key) ? '▸' : '▾' }}</span>
+                  <span class="dh-accent-dot" :class="shelf.accent"></span>
+                  <h2 class="dh-shelf-sec-title">{{ shelf.label }}</h2>
+                  <span class="dh-shelf-sec-count">{{ shelf.books.length }} 本</span>
+                </button>
+                <button
+                  type="button"
+                  class="dh-shelf-only-btn"
+                  @click="selectShelf(shelf.key)"
+                  title="仅聚焦查看该书架"
+                >
+                  仅看此架 →
+                </button>
+              </div>
 
-              <button
-                v-if="activeWorkspace.kind !== 'local-server'"
-                type="button"
-                class="dh-book-card-del"
-                :class="{ armed: pendingDeleteBookId === book.id }"
-                :title="pendingDeleteBookId === book.id ? '再次点击确认移除' : '从本工作空间移除此书'"
-                @click.stop.prevent="requestRemoveBook(book.id)"
-              >
-                {{ pendingDeleteBookId === book.id ? '确认?' : '✕' }}
+              <div v-show="!isShelfCollapsed(shelf.key)" class="dh-book-grid">
+                <div
+                  v-for="book in shelf.books"
+                  :key="book.id"
+                  class="dh-book-card-wrap"
+                  :class="{ removable: activeWorkspace.kind !== 'local-server' }"
+                >
+                  <a
+                    class="dh-book-card"
+                    :class="book.accent || shelf.accent || activeWorkspace.accent || 'emerald'"
+                    :href="getBookUrl(activeWorkspace, book)"
+                    :target="getBookWindowName(activeWorkspace, book)"
+                    rel="opener"
+                  >
+                    <div class="dh-book-card-top">
+                      <span class="dh-accent-dot" :class="book.accent || shelf.accent || activeWorkspace.accent || 'emerald'"></span>
+                      <span class="dh-book-card-open-tag">新标签页 ↗</span>
+                    </div>
+                    <div class="dh-book-card-title">{{ book.name }}</div>
+                    <div class="dh-book-card-path">{{ bookCardSubLabel(activeWorkspace, book) }}</div>
+                    <div class="dh-book-card-foot">
+                      <span class="dh-book-card-resume">{{ bookProgressHint(book.id) }}</span>
+                      <span class="dh-book-card-arrow">阅读 →</span>
+                    </div>
+                  </a>
+
+                  <button
+                    v-if="activeWorkspace.kind !== 'local-server'"
+                    type="button"
+                    class="dh-book-card-del"
+                    :class="{ armed: pendingDeleteBookId === book.id }"
+                    :title="pendingDeleteBookId === book.id ? '再次点击确认移除' : '从本工作空间移除此书'"
+                    @click.stop.prevent="requestRemoveBook(book.id)"
+                  >
+                    {{ pendingDeleteBookId === book.id ? '确认?' : '✕' }}
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- 模式 B：单书架聚焦 / 搜索结果 / 无子书架平铺网格 -->
+          <div v-else>
+            <div v-if="hasShelves && activeShelf && !isSearching" class="dh-single-shelf-head">
+              <div class="dh-single-shelf-info">
+                <span class="dh-accent-dot" :class="activeShelf.accent"></span>
+                <h2 class="dh-shelf-sec-title">{{ activeShelf.label }}</h2>
+                <span class="dh-shelf-sec-count">{{ activeShelf.books.length }} 本</span>
+              </div>
+              <button type="button" class="dh-shelf-only-btn" @click="selectShelf('')">
+                ← 查看全部书架
               </button>
+            </div>
+
+            <div class="dh-book-grid">
+              <div
+                v-for="book in filteredBooks"
+                :key="book.id"
+                class="dh-book-card-wrap"
+                :class="{ removable: activeWorkspace.kind !== 'local-server' }"
+              >
+                <a
+                  class="dh-book-card"
+                  :class="book.accent || activeWorkspace.accent || 'emerald'"
+                  :href="getBookUrl(activeWorkspace, book)"
+                  :target="getBookWindowName(activeWorkspace, book)"
+                  rel="opener"
+                >
+                  <div class="dh-book-card-top">
+                    <span class="dh-accent-dot" :class="book.accent || activeWorkspace.accent || 'emerald'"></span>
+                    <span class="dh-book-card-open-tag">新标签页 ↗</span>
+                  </div>
+                  <div class="dh-book-card-title">{{ book.name }}</div>
+                  <div class="dh-book-card-path">{{ bookCardSubLabel(activeWorkspace, book) }}</div>
+                  <div class="dh-book-card-foot">
+                    <span class="dh-book-card-resume">{{ bookProgressHint(book.id) }}</span>
+                    <span class="dh-book-card-arrow">阅读 →</span>
+                  </div>
+                </a>
+
+                <button
+                  v-if="activeWorkspace.kind !== 'local-server'"
+                  type="button"
+                  class="dh-book-card-del"
+                  :class="{ armed: pendingDeleteBookId === book.id }"
+                  :title="pendingDeleteBookId === book.id ? '再次点击确认移除' : '从本工作空间移除此书'"
+                  @click.stop.prevent="requestRemoveBook(book.id)"
+                >
+                  {{ pendingDeleteBookId === book.id ? '确认?' : '✕' }}
+                </button>
+              </div>
             </div>
           </div>
         </section>

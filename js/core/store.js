@@ -8,6 +8,7 @@
   var STORAGE_WORKSPACES = 'dochub_workspaces_v2';
   var STORAGE_LEGACY_SOURCES = 'dochub_sources_v1';
   var STORAGE_ACTIVE_WS = 'dochub_active_workspace_v2';
+  var STORAGE_ACTIVE_SHELVES = 'dochub_active_shelves_v1';
   var STORAGE_TOKEN = 'dochub_token_v1';
   var STORAGE_THEME = 'dochub_theme_v1';
   var STORAGE_LAST_ROUTE = 'dochub_last_routes_v1';
@@ -100,6 +101,22 @@
 
   function setLastWorkspaceId(wsId) {
     GH.safeSetStorage(STORAGE_ACTIVE_WS, wsId || '');
+  }
+
+  function loadActiveShelvesMap() {
+    try {
+      return JSON.parse(GH.safeGetStorage(STORAGE_ACTIVE_SHELVES, '{}')) || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveActiveShelfForWorkspace(wsId, shelfKey) {
+    if (!wsId) return;
+    var map = loadActiveShelvesMap();
+    if (shelfKey) map[wsId] = shelfKey;
+    else delete map[wsId];
+    GH.safeSetStorage(STORAGE_ACTIVE_SHELVES, JSON.stringify(map));
   }
 
   /* ---------------- URL 与智能窗口复用路由 ---------------- */
@@ -407,21 +424,50 @@
     return allHandles;
   }
 
-  /* 合并扫描结果到已有工作空间：按 subpath 复用已有 book.id，保持标签页链接与阅读进度稳定 */
+  /* 合并扫描结果到已有工作空间：优先按 subpath 复用已有 book.id，目录归档迁移时按空间内唯一书名回退继承 book.id，确保续读进度不丢 */
   function mergeDiscoveredBooks(wsId, existingBooks, discoveredBooks) {
     var oldBySub = {};
+    var oldByLeaf = {};
+    var oldLeafCount = {};
+    var newLeafCount = {};
+
+    function leafOf(sub, fallbackName) {
+      var clean = Parser.normalizePath(sub);
+      return clean ? clean.split('/').pop() : String(fallbackName || '').trim();
+    }
+
     (existingBooks || []).forEach(function (b) {
-      oldBySub[Parser.normalizePath(b.subpath)] = b;
+      var sub = Parser.normalizePath(b.subpath);
+      oldBySub[sub] = b;
+      var lf = leafOf(sub, b.name);
+      if (lf) {
+        oldLeafCount[lf] = (oldLeafCount[lf] || 0) + 1;
+        oldByLeaf[lf] = b;
+      }
     });
+
+    (discoveredBooks || []).forEach(function (d) {
+      var lf = leafOf(d.subpath, d.name);
+      if (lf) newLeafCount[lf] = (newLeafCount[lf] || 0) + 1;
+    });
+
     return (discoveredBooks || []).map(function (d) {
       var sub = Parser.normalizePath(d.subpath);
       var prev = oldBySub[sub];
+      var movedShelf = false;
+      if (!prev) {
+        var lf = leafOf(sub, d.name);
+        if (lf && oldLeafCount[lf] === 1 && newLeafCount[lf] === 1) {
+          prev = oldByLeaf[lf];
+          movedShelf = true;
+        }
+      }
       if (prev) {
         return {
           id: prev.id,
           name: prev.name || d.name,
           subpath: sub,
-          accent: prev.accent || d.accent || 'emerald'
+          accent: (movedShelf ? d.accent : prev.accent) || d.accent || 'emerald'
         };
       }
       return {
@@ -642,6 +688,8 @@
     saveLastRoute: saveLastRoute,
     getLastWorkspaceId: getLastWorkspaceId,
     setLastWorkspaceId: setLastWorkspaceId,
+    loadActiveShelvesMap: loadActiveShelvesMap,
+    saveActiveShelfForWorkspace: saveActiveShelfForWorkspace,
     getUrlParams: getUrlParams,
     buildHomeUrl: buildHomeUrl,
     buildBookUrl: buildBookUrl,

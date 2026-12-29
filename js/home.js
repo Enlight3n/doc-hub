@@ -43,6 +43,8 @@
           return workspaces.value.find(function (w) { return w.id === activeWorkspaceId.value; }) || workspaces.value[0] || null;
         });
 
+        var activeShelfMap = Vue.ref(Store.loadActiveShelvesMap());
+        var collapsedShelves = Vue.reactive({});
         var lastRoutesMap = Vue.ref(Store.loadLastRoutesMap());
         var bookFilterQuery = Vue.ref('');
         var mobileWsOpen = Vue.ref(false);
@@ -83,16 +85,116 @@
           accent: 'emerald'
         });
 
+        var workspaceShelves = Vue.computed(function () {
+          var ws = activeWorkspace.value;
+          if (!ws || !Array.isArray(ws.books) || !ws.books.length) return [];
+          var map = {};
+          var keys = [];
+          ws.books.forEach(function (b) {
+            var raw = Parser.extractShelfRaw(b.subpath, ws.rootSubpath);
+            var key = raw || '__root__';
+            if (!map[key]) {
+              map[key] = {
+                key: key,
+                raw: raw,
+                label: raw ? Parser.formatShelfLabel(raw) : '根目录书籍',
+                accent: b.accent || ws.accent || 'emerald',
+                books: []
+              };
+              keys.push(key);
+            }
+            map[key].books.push(b);
+          });
+          keys.sort(function (a, b) {
+            if (a === '__root__') return 1;
+            if (b === '__root__') return -1;
+            return a.localeCompare(b, 'zh-CN', { numeric: true });
+          });
+          return keys.map(function (k) { return map[k]; });
+        });
+
+        var hasShelves = Vue.computed(function () {
+          return workspaceShelves.value.some(function (s) { return s.raw !== ''; });
+        });
+
+        var activeShelfKey = Vue.computed(function () {
+          var ws = activeWorkspace.value;
+          if (!ws || !hasShelves.value) return '';
+          var saved = activeShelfMap.value[ws.id] || '';
+          if (saved && workspaceShelves.value.some(function (s) { return s.key === saved; })) {
+            return saved;
+          }
+          return '';
+        });
+
+        var activeShelf = Vue.computed(function () {
+          var key = activeShelfKey.value;
+          if (!key) return null;
+          return workspaceShelves.value.find(function (s) { return s.key === key; }) || null;
+        });
+
+        var isSearching = Vue.computed(function () {
+          return Boolean(bookFilterQuery.value.trim());
+        });
+
+        function bookShelfLabel(ws, book) {
+          if (!book) return '';
+          var raw = Parser.extractShelfRaw(book.subpath, ws ? ws.rootSubpath : '');
+          return raw ? Parser.formatShelfLabel(raw) : '';
+        }
+
+        function bookCardSubLabel(ws, book) {
+          if (!book || !book.subpath) return '/ (根目录)';
+          if (hasShelves.value) {
+            var leaf = '/' + book.subpath.split('/').pop();
+            if (isSearching.value) {
+              var sl = bookShelfLabel(ws, book);
+              return sl ? (sl + ' · ' + leaf) : leaf;
+            }
+            return leaf;
+          }
+          return '/' + book.subpath;
+        }
+
         var filteredBooks = Vue.computed(function () {
           var ws = activeWorkspace.value;
           if (!ws || !Array.isArray(ws.books)) return [];
           var q = bookFilterQuery.value.trim().toLowerCase();
-          if (!q) return ws.books;
+          if (!q) {
+            return activeShelf.value ? activeShelf.value.books : ws.books;
+          }
           return ws.books.filter(function (b) {
+            var sl = bookShelfLabel(ws, b).toLowerCase();
             return (b.name || '').toLowerCase().indexOf(q) !== -1 ||
-              (b.subpath || '').toLowerCase().indexOf(q) !== -1;
+              (b.subpath || '').toLowerCase().indexOf(q) !== -1 ||
+              sl.indexOf(q) !== -1;
           });
         });
+
+        function selectShelf(shelfKey) {
+          var ws = activeWorkspace.value;
+          if (!ws) return;
+          var nextKey = shelfKey || '';
+          var nextMap = Object.assign({}, activeShelfMap.value);
+          if (nextKey) nextMap[ws.id] = nextKey;
+          else delete nextMap[ws.id];
+          activeShelfMap.value = nextMap;
+          Store.saveActiveShelfForWorkspace(ws.id, nextKey);
+          pendingDeleteBookId.value = '';
+          mobileWsOpen.value = false;
+        }
+
+        function isShelfCollapsed(shelfKey) {
+          var ws = activeWorkspace.value;
+          var ck = (ws ? ws.id : '') + '::' + shelfKey;
+          return Boolean(collapsedShelves[ck]);
+        }
+
+        function toggleShelfCollapse(shelfKey) {
+          var ws = activeWorkspace.value;
+          var ck = (ws ? ws.id : '') + '::' + shelfKey;
+          collapsedShelves[ck] = !collapsedShelves[ck];
+        }
 
         function persistAndSyncTitle() {
           Store.savePersistedWorkspaces(persistedWorkspaces.value);
@@ -117,7 +219,11 @@
 
         function selectWorkspace(wsId) {
           if (!wsId) return;
+          var sameWs = activeWorkspaceId.value === wsId;
           activeWorkspaceId.value = wsId;
+          if (sameWs && activeShelfKey.value) {
+            selectShelf('');
+          }
           bookFilterQuery.value = '';
           showManualBookForm.value = false;
           pendingDeleteWsId.value = '';
@@ -608,6 +714,11 @@
           workspaces: workspaces,
           activeWorkspaceId: activeWorkspaceId,
           activeWorkspace: activeWorkspace,
+          workspaceShelves: workspaceShelves,
+          hasShelves: hasShelves,
+          activeShelfKey: activeShelfKey,
+          activeShelf: activeShelf,
+          isSearching: isSearching,
           bookFilterQuery: bookFilterQuery,
           filteredBooks: filteredBooks,
           mobileWsOpen: mobileWsOpen,
@@ -626,6 +737,11 @@
           wsForm: wsForm,
           manualBookForm: manualBookForm,
           selectWorkspace: selectWorkspace,
+          selectShelf: selectShelf,
+          isShelfCollapsed: isShelfCollapsed,
+          toggleShelfCollapse: toggleShelfCollapse,
+          bookShelfLabel: bookShelfLabel,
+          bookCardSubLabel: bookCardSubLabel,
           wsIcon: wsIcon,
           wsKindLabel: wsKindLabel,
           wsMetaLabel: wsMetaLabel,
