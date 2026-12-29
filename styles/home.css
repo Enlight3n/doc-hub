@@ -515,7 +515,28 @@ html.dark .dh-book-card:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.40); }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+}
+.dh-book-card-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.dh-book-meta-pill {
+  font-size: 11px;
+  font-weight: 620;
+  line-height: 1.35;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  white-space: nowrap;
+}
+.dh-book-meta-pill.audio {
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
 }
 .dh-book-card-wrap.removable .dh-book-card-top {
   padding-right: 26px;
@@ -542,9 +563,19 @@ html.dark .dh-book-card:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.40); }
   font-size: 16px;
   font-weight: 720;
   line-height: 1.38;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
   color: var(--vp-c-text-1);
   overflow-wrap: anywhere;
+}
+.dh-book-card-desc {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--vp-c-text-2);
+  margin-bottom: 14px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .dh-book-card-path {
   font-family: var(--vp-font-family-mono);

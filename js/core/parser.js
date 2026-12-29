@@ -60,7 +60,42 @@
 
   /* 扫描汇总仓或工程文档目录（支持可选 rootSubpath，例如 docs 或 Docs~），两级发现：
    * 1) 所有含 .vitepress/config.* 的独立 VitePress 子书（自动排除 rootSubpath 下 '.' 开头或 '~' 结尾的目录）
-   * 2) 该目录下尚未被 VitePress 子书覆盖、且直接/间接含 .md 的子文件夹（支持两级书架分类父目录） */
+   * 2) 该目录下尚未被 VitePress 子书覆盖、且直接/间接含 .md 的子文件夹（支持两级书架分类父目录）
+   * 同时零额外请求统计每本书的正文篇数 (docCount) 与离线音频数 (audioCount) */
+  function countBookAssetsInTree(tree, bookSubpath) {
+    var prefix = normalizePath(bookSubpath);
+    var pfx = prefix ? (prefix + '/') : '';
+    var totalMd = 0;
+    var chapterMd = 0;
+    var audioStems = {};
+
+    for (var i = 0; i < tree.length; i++) {
+      var n = tree[i];
+      if (n.type !== 'blob') continue;
+      if (pfx && n.path.indexOf(pfx) !== 0) continue;
+      var rel = pfx ? n.path.slice(pfx.length) : n.path;
+      if (!rel) continue;
+
+      if (rel.indexOf('_audio/') === 0 && /\.(?:mp3|m4a|ogg|wav)$/i.test(rel)) {
+        var stem = rel.slice(7).replace(/\.(?:mp3|m4a|ogg|wav)$/i, '');
+        if (stem && !/^index$/i.test(stem)) audioStems[stem] = 1;
+        continue;
+      }
+
+      if (!/\.md$/i.test(rel) || isIgnoredPath(rel)) continue;
+      totalMd++;
+      var baseName = rel.split('/').pop();
+      if (!/^(?:index|readme|writing_guide|queue_.*)\.md$/i.test(baseName)) {
+        chapterMd++;
+      }
+    }
+
+    return {
+      docCount: chapterMd > 0 ? chapterMd : totalMd,
+      audioCount: Object.keys(audioStems).length
+    };
+  }
+
   function discoverSubBooksInTree(tree, owner, repo, branch, rootSubpath) {
     var discovered = [];
     var coveredPrefixes = [];
@@ -101,9 +136,14 @@
       var shelfRaw = extractShelfRaw(prefix, normRoot);
       if (shelfRaw) shelfDirSet[shelfRaw] = true;
       coveredPrefixes.push(prefix ? (prefix + '/') : '');
+      var counts = countBookAssetsInTree(tree, prefix);
       discovered.push({
         id: 'src_' + repo + '_' + (prefix || 'root').replace(/[^\w\-]/g, '_') + '_' + Date.now().toString(36) + idx,
         name: displayName,
+        description: '',
+        docCount: counts.docCount,
+        audioCount: counts.audioCount,
+        configNode: cf,
         group: defaultGroup,
         owner: owner,
         repo: repo,
@@ -172,9 +212,13 @@
       var fullSub = normRoot ? (normRoot + '/' + dirName) : dirName;
       var shortTitle = friendlyBookTitle(dirName.split('/').pop() || dirName);
       var shelfRaw = extractShelfRaw(fullSub, normRoot);
+      var counts = countBookAssetsInTree(tree, fullSub);
       discovered.push({
         id: 'src_' + repo + '_' + fullSub.replace(/[^\w\-]/g, '_') + '_' + Date.now().toString(36) + '_f' + idx,
         name: shortTitle,
+        description: '',
+        docCount: counts.docCount,
+        audioCount: counts.audioCount,
         group: defaultGroup,
         owner: owner,
         repo: repo,
@@ -186,15 +230,19 @@
 
     // 如果没有子书但根目录本身有 md 文件，则按整目录挂载
     if (!discovered.length && hasRootMd) {
+      var rootCounts = countBookAssetsInTree(tree, normRoot);
       discovered.push({
         id: 'src_' + repo + '_' + (normRoot || 'root').replace(/[^\w\-]/g, '_') + '_' + Date.now().toString(36),
         name: normRoot ? normRoot.split('/').pop() : repo,
+        description: '',
+        docCount: rootCounts.docCount,
+        audioCount: rootCounts.audioCount,
         group: normRoot ? repo : '其他仓库',
         owner: owner,
         repo: repo,
         branch: branch || 'main',
         subpath: normRoot,
-        accent: pickAccent(normRoot || repo, 0)
+        accent: pickAccent(normRoot || repo, 0, '')
       });
     }
 
@@ -238,10 +286,23 @@
     return '';
   }
 
+  /* 引号对称匹配提取 config.mts 中的字符串字段（防止双引号内容里含英文单引号时被提前截断） */
+  function grabConfigStringProp(configText, propName) {
+    var re = new RegExp('\\b' + propName + '\\s*:\\s*([\'\"`])((?:\\\\.|(?!\\1)[^\\r\\n])*)\\1');
+    var m = String(configText || '').match(re);
+    return m ? m[2].replace(/\\(['"`\\])/g, '$1').trim() : '';
+  }
+
+  function extractVitePressMeta(configText) {
+    return {
+      title: grabConfigStringProp(configText, 'title'),
+      description: grabConfigStringProp(configText, 'description')
+    };
+  }
+
   /* 从 VitePress config.mts 源码中安全提取 title 与 sidebar 章节树（支持任意层嵌套与 const docsSidebar 变量引用） */
   function parseVitePressConfig(configText, markdownPathsInBook) {
-    var titleMatch = configText.match(/title\s*:\s*['"`]([^'"`]+)['"`]/);
-    var bookTitle = titleMatch ? titleMatch[1] : '';
+    var bookTitle = grabConfigStringProp(configText, 'title');
 
     var groups = [];
     try {
@@ -899,6 +960,7 @@
     extractShelfRaw: extractShelfRaw,
     formatShelfLabel: formatShelfLabel,
     discoverSubBooksInTree: discoverSubBooksInTree,
+    extractVitePressMeta: extractVitePressMeta,
     parseVitePressConfig: parseVitePressConfig,
     extractFrontmatter: extractFrontmatter,
     compileVitePressMarkdown: compileVitePressMarkdown

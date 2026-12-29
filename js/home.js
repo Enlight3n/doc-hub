@@ -143,17 +143,17 @@
           return raw ? Parser.formatShelfLabel(raw) : '';
         }
 
-        function bookCardSubLabel(ws, book) {
-          if (!book || !book.subpath) return '/ (根目录)';
-          if (hasShelves.value) {
-            var leaf = '/' + book.subpath.split('/').pop();
-            if (isSearching.value) {
-              var sl = bookShelfLabel(ws, book);
-              return sl ? (sl + ' · ' + leaf) : leaf;
-            }
-            return leaf;
+        function normalizeNameCompare(s) {
+          return String(s || '').replace(/[\s·\-_:：/\\]/g, '').toLowerCase();
+        }
+
+        function bookCardPathFallback(ws, book) {
+          if (!book || book.description || !book.subpath) return '';
+          var leaf = book.subpath.split('/').pop() || '';
+          if (!leaf || normalizeNameCompare(leaf) === normalizeNameCompare(book.name)) {
+            return '';
           }
-          return '/' + book.subpath;
+          return '/' + (hasShelves.value ? leaf : book.subpath);
         }
 
         var filteredBooks = Vue.computed(function () {
@@ -166,6 +166,7 @@
           return ws.books.filter(function (b) {
             var sl = bookShelfLabel(ws, b).toLowerCase();
             return (b.name || '').toLowerCase().indexOf(q) !== -1 ||
+              (b.description || '').toLowerCase().indexOf(q) !== -1 ||
               (b.subpath || '').toLowerCase().indexOf(q) !== -1 ||
               sl.indexOf(q) !== -1;
           });
@@ -334,6 +335,7 @@
               if (!discovered.length) {
                 discovered = [{ name: wsName, subpath: rootSubpath, accent: wsForm.accent || 'emerald' }];
               }
+              await Store.enrichDiscoveredBooks(probe, discovered, globalToken.value, null);
               books = Store.mergeDiscoveredBooks(wsId, existing ? existing.books : [], discovered);
             } else {
               var fallbackBook = { name: wsName, subpath: rootSubpath, accent: wsForm.accent || 'emerald' };
@@ -397,6 +399,7 @@
             if (!discovered.length) {
               discovered = [{ name: dirHandle.name, subpath: '', accent: 'emerald' }];
             }
+            await Store.enrichDiscoveredBooks({ id: wsId, kind: 'fs' }, discovered, '', dirHandle);
             var books = Store.mergeDiscoveredBooks(wsId, existing ? existing.books : [], discovered);
 
             if (existing) {
@@ -466,6 +469,7 @@
             if (!discovered.length) {
               discovered = [{ name: ws.name, subpath: ws.rootSubpath || '', accent: ws.accent || 'emerald' }];
             }
+            await Store.enrichDiscoveredBooks(ws, discovered, globalToken.value, fsHandle);
             ws.books = Store.mergeDiscoveredBooks(ws.id, ws.books, discovered);
             ws.updatedAt = Date.now();
             persistAndSyncTitle();
@@ -609,7 +613,7 @@
 
         function bookListSignature(books) {
           return (books || []).map(function (b) {
-            return (b.name || '') + ':' + Parser.normalizePath(b.subpath);
+            return (b.name || '') + ':' + Parser.normalizePath(b.subpath) + ':' + (b.docCount || 0) + ':' + (b.audioCount || 0) + ':' + (b.description || '');
           }).join('|');
         }
 
@@ -635,6 +639,7 @@
                 if (!discovered.length) {
                   discovered = [{ name: ws.name, subpath: ws.rootSubpath || '', accent: ws.accent || 'emerald' }];
                 }
+                await Store.enrichDiscoveredBooks(ws, discovered, '', fsHandle);
                 var merged = Store.mergeDiscoveredBooks(ws.id, ws.books, discovered);
                 if (bookListSignature(merged) !== bookListSignature(ws.books)) {
                   ws.books = merged;
@@ -648,6 +653,31 @@
             }
           } finally {
             silentScanBusy = false;
+          }
+        }
+
+        /* 对旧缓存中尚无篇数与简介元数据的 GitHub 工作空间执行一次性后台静默补全，无需用户手动重扫 */
+        async function silentHydrateMissingGithubMeta() {
+          var changed = false;
+          for (var i = 0; i < persistedWorkspaces.value.length; i++) {
+            var ws = persistedWorkspaces.value[i];
+            if (!ws || ws.kind !== 'github' || !Array.isArray(ws.books) || !ws.books.length) continue;
+            var needsHydrate = ws.books.every(function (b) { return !b.docCount && !b.description; });
+            if (!needsHydrate) continue;
+            var effToken = (ws.token || globalToken.value || '').trim();
+            if (!effToken) continue;
+            try {
+              var tree = await Store.fetchWorkspaceTree(ws, globalToken.value, null);
+              var discovered = Parser.discoverSubBooksInTree(tree, ws.owner, ws.repo, ws.branch, ws.rootSubpath);
+              if (!discovered.length) continue;
+              await Store.enrichDiscoveredBooks(ws, discovered, globalToken.value, null);
+              ws.books = Store.mergeDiscoveredBooks(ws.id, ws.books, discovered);
+              ws.updatedAt = Date.now();
+              changed = true;
+            } catch (_) {}
+          }
+          if (changed) {
+            persistAndSyncTitle();
           }
         }
 
@@ -696,6 +726,7 @@
           localServerWorkspaces.value = await Store.discoverLocalServerWorkspaces();
           activeWorkspaceId.value = resolveInitialWorkspaceId();
           updatePageMeta();
+          silentHydrateMissingGithubMeta();
         });
 
         Vue.onUnmounted(function () {
@@ -741,7 +772,7 @@
           isShelfCollapsed: isShelfCollapsed,
           toggleShelfCollapse: toggleShelfCollapse,
           bookShelfLabel: bookShelfLabel,
-          bookCardSubLabel: bookCardSubLabel,
+          bookCardPathFallback: bookCardPathFallback,
           wsIcon: wsIcon,
           wsKindLabel: wsKindLabel,
           wsMetaLabel: wsMetaLabel,

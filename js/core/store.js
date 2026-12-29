@@ -287,6 +287,9 @@
     return {
       id: raw.id || makeStableBookId(wsId, sub),
       name: String(raw.name || (sub ? sub.split('/').pop() : '未命名书籍')).trim(),
+      description: String(raw.description || '').trim(),
+      docCount: Math.max(0, Number(raw.docCount) || 0),
+      audioCount: Math.max(0, Number(raw.audioCount) || 0),
       subpath: sub,
       accent: raw.accent || 'emerald'
     };
@@ -463,9 +466,15 @@
         }
       }
       if (prev) {
+        var prevLeaf = leafOf(prev.subpath, '');
+        var curLeaf = leafOf(sub, '');
+        var prevIsDefaultFolderTitle = !prev.name || prev.name === prevLeaf || prev.name === curLeaf;
         return {
           id: prev.id,
-          name: prev.name || d.name,
+          name: (prevIsDefaultFolderTitle ? (d.name || prev.name) : prev.name) || d.name,
+          description: String(d.description || prev.description || '').trim(),
+          docCount: Math.max(0, Number(d.docCount != null ? d.docCount : prev.docCount) || 0),
+          audioCount: Math.max(0, Number(d.audioCount != null ? d.audioCount : prev.audioCount) || 0),
           subpath: sub,
           accent: (movedShelf ? d.accent : prev.accent) || d.accent || 'emerald'
         };
@@ -473,10 +482,34 @@
       return {
         id: makeStableBookId(wsId, sub),
         name: d.name,
+        description: String(d.description || '').trim(),
+        docCount: Math.max(0, Number(d.docCount) || 0),
+        audioCount: Math.max(0, Number(d.audioCount) || 0),
         subpath: sub,
         accent: d.accent || 'emerald'
       };
     });
+  }
+
+  /* 并行读取已发现子书的 config.mts（命中 IndexedDB Blob SHA 缓存），提取正式排版书名 title 与一句话简介 description */
+  async function enrichDiscoveredBooks(ws, discoveredBooks, globalToken, fsHandle) {
+    var list = discoveredBooks || [];
+    var tasks = list.filter(function (b) { return b && b.configNode; });
+    if (!tasks.length) return list;
+
+    var batchSize = 6;
+    for (var i = 0; i < tasks.length; i += batchSize) {
+      var slice = tasks.slice(i, i + batchSize);
+      await Promise.all(slice.map(async function (item) {
+        try {
+          var cfgText = await fetchWorkspaceFileText(ws, item.configNode, globalToken, fsHandle, false);
+          var meta = Parser.extractVitePressMeta(cfgText);
+          if (meta.title) item.name = meta.title;
+          if (meta.description) item.description = meta.description;
+        } catch (_) {}
+      }));
+    }
+    return list;
   }
 
   /* ---------------- 统一数据源读取（GitHub / 本地 FS / serve-local） ---------------- */
@@ -595,11 +628,16 @@
         if (!discovered.length) {
           discovered = [{ name: rootInfo.label, subpath: '', accent: 'emerald' }];
         }
+        var localWsProbe = { id: wsId, kind: 'local-server', localRootId: rootInfo.id };
+        await enrichDiscoveredBooks(localWsProbe, discovered, '', null);
         var books = discovered.map(function (b) {
           var sub = Parser.normalizePath(b.subpath);
           return {
             id: makeStableBookId(wsId, sub),
             name: b.name,
+            description: String(b.description || '').trim(),
+            docCount: Math.max(0, Number(b.docCount) || 0),
+            audioCount: Math.max(0, Number(b.audioCount) || 0),
             subpath: sub,
             accent: b.accent || 'emerald'
           };
@@ -706,6 +744,7 @@
     savePersistedWorkspaces: savePersistedWorkspaces,
     syncLegacyHandlesForWorkspaces: syncLegacyHandlesForWorkspaces,
     mergeDiscoveredBooks: mergeDiscoveredBooks,
+    enrichDiscoveredBooks: enrichDiscoveredBooks,
     walkDirHandle: walkDirHandle,
     fetchWorkspaceTree: fetchWorkspaceTree,
     fetchWorkspaceFileText: fetchWorkspaceFileText,
