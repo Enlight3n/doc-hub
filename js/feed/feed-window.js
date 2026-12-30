@@ -9,14 +9,19 @@
   var MAX_WINDOW = 50;
   var CARD_PITCH = 160; // 定高卡片 148px + 垂直间距 12px
 
-  function shuffleInPlace(arr) {
-    for (var i = arr.length - 1; i > 0; i--) {
-      var j = Math.floor(Math.random() * (i + 1));
+  /**
+   * 部分 Fisher-Yates：仅随机交换前 want 个位置，避免为抽 10 条而洗牌整组 10,000 条。
+   */
+  function pickRandomSubset(arr, count) {
+    var len = arr.length;
+    var k = Math.min(Math.max(0, count | 0), len);
+    for (var i = 0; i < k; i++) {
+      var j = i + Math.floor(Math.random() * (len - i));
       var tmp = arr[i];
       arr[i] = arr[j];
       arr[j] = tmp;
     }
-    return arr;
+    return arr.slice(0, k);
   }
 
   function buildKeySet(items) {
@@ -51,14 +56,13 @@
       else freshUnread.push(it);
     }
 
-    shuffleInPlace(freshUnread);
-    var picked = freshUnread.slice(0, want);
+    var picked = pickRandomSubset(freshUnread, want);
 
     if (picked.length < want && freshRead.length > 0) {
-      shuffleInPlace(freshRead);
       var need = want - picked.length;
-      for (var r = 0; r < freshRead.length && r < need; r++) {
-        picked.push(freshRead[r]);
+      var readPicked = pickRandomSubset(freshRead, need);
+      for (var r = 0; r < readPicked.length; r++) {
+        picked.push(readPicked[r]);
       }
     }
 
@@ -71,8 +75,7 @@
         }
       }
       if (fallback.length === 0) fallback = pool.slice();
-      shuffleInPlace(fallback);
-      picked = fallback.slice(0, Math.min(want, fallback.length));
+      picked = pickRandomSubset(fallback, want);
     }
 
     return picked;

@@ -60,7 +60,8 @@
         var workspaces = Vue.ref([]);
         var sparksSources = Vue.ref([]);
         var fsHandlesMap = {};
-        var pool = Vue.ref([]);
+        var allPoolItems = [];
+        var pool = Vue.shallowRef([]);
         var poolByKey = Object.create(null);
         var skippedFsWorkspaces = Vue.ref([]);
         var scanErrors = Vue.ref([]);
@@ -275,6 +276,21 @@
           windowItems.value = windowItems.value.slice();
         }
 
+        function applyScopeFromMemory(scope) {
+          var filtered = FeedStore.filterByScope(allPoolItems, scope);
+          pool.value = filtered;
+          indexPool(filtered);
+
+          var init = FeedWindow.createInitialWindow(filtered, getVisitedSet());
+          windowItems.value = init.items;
+          feedScrollTop.value = 0;
+          Vue.nextTick(function () {
+            var sc = document.getElementById('sp-feed-scroller');
+            if (sc) sc.scrollTop = 0;
+          });
+          hydrateWindowSlice(init.items);
+        }
+
         async function reloadPool() {
           loadingPool.value = true;
           scanErrors.value = [];
@@ -286,7 +302,8 @@
 
             var scanned = await FeedStore.scanCandidatePool(list, globalToken.value, fsHandlesMap, currentScope.value);
             sparksSources.value = scanned.sources || [];
-            // 若旧作用域已不在当前 @ 来源列表内（如旧版 book: 或已移除），自动回退到 all 并重扫
+            allPoolItems = scanned.allItems || scanned.pool || [];
+            // 若旧作用域已不在当前 @ 来源列表内（如旧版 book: 或已移除），直接基于内存结果回退到 all，避免重扫
             var scopeValid = currentScope.value === 'all' || sparksSources.value.some(function (src) {
               if (currentScope.value === ('ws:' + src.wsId)) return true;
               return (src.groups || []).some(function (g) {
@@ -296,23 +313,11 @@
             if (!scopeValid) {
               currentScope.value = 'all';
               FeedStore.setSavedScope('all');
-              scanned = await FeedStore.scanCandidatePool(list, globalToken.value, fsHandlesMap, 'all');
-              sparksSources.value = scanned.sources || [];
             }
 
-            pool.value = scanned.pool;
-            indexPool(scanned.pool);
             skippedFsWorkspaces.value = scanned.skippedFs;
             scanErrors.value = scanned.errors;
-
-            var init = FeedWindow.createInitialWindow(pool.value, getVisitedSet());
-            windowItems.value = init.items;
-            feedScrollTop.value = 0;
-            Vue.nextTick(function () {
-              var sc = document.getElementById('sp-feed-scroller');
-              if (sc) sc.scrollTop = 0;
-            });
-            hydrateWindowSlice(init.items);
+            applyScopeFromMemory(currentScope.value);
           } catch (err) {
             notify(err && err.message ? err.message : '加载候选池失败', 'warn');
           } finally {
@@ -372,6 +377,10 @@
           FeedStore.setSavedScope(currentScope.value);
           scopeModalOpen.value = false;
           activeTab.value = 'recommend';
+          if (allPoolItems.length > 0) {
+            applyScopeFromMemory(currentScope.value);
+            return;
+          }
           await reloadPool();
         }
 

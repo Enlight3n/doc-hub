@@ -283,26 +283,53 @@
     return null;
   }
 
-  function buildAudioMapsForBook(tree, subPrefix) {
-    var audioMap = Object.create(null);
-    var audioMetaMap = Object.create(null);
-    var audioPrefix = subPrefix + '_audio/';
+  /**
+   * 单趟遍历 tree 为所有包含 _audio/ 的分组建立音频映射，复杂度 O(T) 而非 O(G * T)。
+   */
+  function buildAllAudioMaps(tree) {
+    var byPrefix = Object.create(null);
+    var marker = '_audio/';
     for (var i = 0; i < tree.length; i++) {
       var n = tree[i];
-      if (n.type !== 'blob' || n.path.indexOf(audioPrefix) !== 0) continue;
-      var aRel = n.path.slice(audioPrefix.length);
-      if (/\.meta\.json$/i.test(aRel)) {
-        audioMetaMap[Parser.normalizeRouteLink('/' + aRel.replace(/\.meta\.json$/i, ''))] = n;
-      } else if (/\.(?:mp3|wav|m4a|ogg)$/i.test(aRel)) {
-        var ext = (aRel.match(/\.(mp3|wav|m4a|ogg)$/i) || ['', 'mp3'])[1].toLowerCase();
+      if (!n || n.type !== 'blob') continue;
+      var p = n.path;
+      var idx = p.indexOf(marker);
+      if (idx === -1) continue;
+      if (idx > 0 && p.charCodeAt(idx - 1) !== 47 /* '/' */) continue;
+
+      var subPrefix = p.slice(0, idx);
+      var aRel = p.slice(idx + marker.length);
+      var isMeta = /\.meta\.json$/i.test(aRel);
+      var extMatch = isMeta ? null : aRel.match(/\.(mp3|wav|m4a|ogg)$/i);
+      if (!isMeta && !extMatch) continue;
+
+      var entry = byPrefix[subPrefix];
+      if (!entry) {
+        entry = { audioMap: Object.create(null), audioMetaMap: Object.create(null) };
+        byPrefix[subPrefix] = entry;
+      }
+      if (isMeta) {
+        entry.audioMetaMap[Parser.normalizeRouteLink('/' + aRel.replace(/\.meta\.json$/i, ''))] = n;
+      } else {
+        var ext = extMatch[1].toLowerCase();
         var routeKey = Parser.normalizeRouteLink('/' + aRel.replace(/\.(?:mp3|wav|m4a|ogg)$/i, ''));
         var mime = ext === 'wav' ? 'audio/wav' : (ext === 'm4a' ? 'audio/mp4' : (ext === 'ogg' ? 'audio/ogg' : 'audio/mpeg'));
-        if (!audioMap[routeKey] || ext === 'mp3') {
-          audioMap[routeKey] = { node: n, mime: mime, ext: ext };
+        if (!entry.audioMap[routeKey] || ext === 'mp3') {
+          entry.audioMap[routeKey] = { node: n, mime: mime, ext: ext };
         }
       }
     }
-    return { audioMap: audioMap, audioMetaMap: audioMetaMap };
+    return byPrefix;
+  }
+
+  var EMPTY_AUDIO_MAPS = { audioMap: Object.create(null), audioMetaMap: Object.create(null) };
+
+  function filterByScope(items, scope) {
+    if (!Array.isArray(items) || !items.length) return [];
+    if (!scope || scope === 'all') return items.slice();
+    return items.filter(function (it) {
+      return matchesScope(scope, it.wsId, it.groupId);
+    });
   }
 
   function matchesScope(scope, wsId, groupId) {
@@ -343,7 +370,7 @@
         var wsIsAt = isSparksWorkspace(ws);
         var grouped = Object.create(null);
         var groupMeta = Object.create(null);
-        var audioCache = Object.create(null);
+        var audioByPrefix = buildAllAudioMaps(tree);
 
         for (var i = 0; i < tree.length; i++) {
           var node = tree[i];
@@ -354,8 +381,6 @@
           if (!grouped[grp.groupId]) {
             grouped[grp.groupId] = [];
             groupMeta[grp.groupId] = grp;
-            var subPrefix = grp.groupSubpath ? (grp.groupSubpath + '/') : '';
-            audioCache[grp.groupId] = buildAudioMapsForBook(tree, subPrefix);
           }
           grouped[grp.groupId].push({ node: node, relInBook: grp.relInGroup });
         }
@@ -371,7 +396,8 @@
           var hasNonIndex = entries.some(function (e) {
             return !/^(?:index|readme)\.md$/i.test(e.relInBook);
           });
-          var audioMaps = audioCache[gId];
+          var subPrefix = gm.groupSubpath ? (gm.groupSubpath + '/') : '';
+          var audioMaps = audioByPrefix[subPrefix] || EMPTY_AUDIO_MAPS;
           var addedCount = 0;
 
           var syntheticBook = {
@@ -447,11 +473,10 @@
       }
     }
 
-    var pool = allItems.filter(function (it) {
-      return matchesScope(scope, it.wsId, it.groupId);
-    });
+    var pool = filterByScope(allItems, scope);
 
     return {
+      allItems: allItems,
       pool: pool,
       sources: sources,
       skippedFs: skippedFs,
@@ -503,6 +528,9 @@
     getSavedScope: getSavedScope,
     setSavedScope: setSavedScope,
     extractTitleAndSnippet: extractTitleAndSnippet,
+    matchesScope: matchesScope,
+    filterByScope: filterByScope,
+    buildAllAudioMaps: buildAllAudioMaps,
     scanCandidatePool: scanCandidatePool,
     hydrateOne: hydrateOne,
     hydrateItems: hydrateItems
